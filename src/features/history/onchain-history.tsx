@@ -63,9 +63,10 @@ export function OnchainHistory({
     start(cp)
   })
 
-  const reset = () => {
+  const reset = (rebuild: boolean) => {
     if (!snapshot || a?.status !== 'verified') return
-    resetHistory.mutate({ version: a.version, floor: historyFloor(chainId, snapshot.singleton) })
+    const floor = historyFloor(chainId, snapshot.singleton)
+    resetHistory.mutate({ version: a.version, floor, rebuild })
   }
   const turnOff = () => cp && turnOffHistory.mutate(cp)
   const actionError = resetHistory.error ?? turnOffHistory.error
@@ -94,7 +95,7 @@ export function OnchainHistory({
         <Button
           className="self-start"
           disabled={a?.status !== 'verified' || state?.resetting}
-          onClick={reset}
+          onClick={() => reset(false)}
         >
           Turn on onchain history
         </Button>
@@ -129,7 +130,7 @@ export function OnchainHistory({
             variant="ghost"
             size="sm"
             disabled={state?.resetting}
-            onClick={reset}
+            onClick={() => reset(true)}
             tip="Delete this Safe's stored history and scan again from its creation. Use it if the history looks wrong, for example after changing RPC."
           >
             <RotateCcw /> Rebuild

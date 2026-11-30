@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { executedSigners } from '@/core/signatures'
 import { run } from '@/effect/run'
@@ -19,8 +19,8 @@ import {
   removeHistorySafe,
 } from '@/features/history/store'
 import { type HistoryEvent, type HistorySafe, historyKey } from '@/schemas/history'
+import type { Settings } from '@/schemas/settings'
 import { keys } from './keys'
-import { useLoadedSettings } from './settings'
 
 function useHistoryState(chainId: number, safe: Address) {
   const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
@@ -65,16 +65,34 @@ export const historySafesQuery = {
 
 export const useHistorySafes = () => useQuery(historySafesQuery)
 
-/** Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. */
+/**
+ * Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. Turning
+ * on a Safe another tab has already turned on just joins its scan.
+ */
 export function useResetHistory(chainId: number, safe: Address) {
-  // The settings when the reset ends, not when it began: the RPC may change while it waits
-  const loaded = useLoadedSettings()
-  const settings = useRef(loaded)
-  settings.current = loaded
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ version, floor }: { version: string; floor: bigint }) => {
+    mutationFn: async ({
+      version,
+      floor,
+      rebuild,
+    }: {
+      version: string
+      floor: bigint
+      rebuild: boolean
+    }) => {
       const target: HistoryTarget = { chainId, safe, version, floor }
+      // The settings when the reset ends, not when it began: the RPC may change while it waits
+      const start = async () => {
+        const fresh = await run(getHistorySafe(chainId, safe))
+        const settings = queryClient.getQueryData<Settings>(keys.settings())
+        const scan = fresh && settings && historyTarget(settings, fresh)
+        if (scan) startHistory(scan)
+      }
+      if (!rebuild && (await run(getHistorySafe(chainId, safe)))) {
+        await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
+        return start()
+      }
       await whileResetting(chainId, safe, async () => {
         // The record first, so the view shows history on while reset() waits for a scan
         // running in another tab
@@ -84,9 +102,7 @@ export function useResetHistory(chainId: number, safe: Address) {
       })
       await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
       // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
-      const fresh = await run(getHistorySafe(chainId, safe))
-      const scan = fresh && historyTarget(settings.current, fresh)
-      if (scan) startHistory(scan)
+      await start()
     },
   })
 }
