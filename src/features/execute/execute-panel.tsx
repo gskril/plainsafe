@@ -91,9 +91,21 @@ export function ExecutePanel(props: {
     )
   }
   if (state.kind === 'unconfirmed') {
-    // A resend that adds this owner's approval is gated like Execute
-    const canResend =
-      plan.kind === 'ready' && tx.nonce === safe.nonce && !!connection.address && !blocked
+    // A resend that adds this owner's approval is gated like Execute. When that's all that
+    // stops it, say so rather than leave the button out silently
+    const resendable = plan.kind === 'ready' && tx.nonce === safe.nonce
+    const canResend = resendable && !!connection.address && !blocked
+    const resendHint = !resendable
+      ? undefined
+      : !connection.address
+        ? 'Connect a wallet to send it again if it was dropped.'
+        : blocked === 'unconfirmed'
+          ? 'unconfirmed'
+          : blocked === 'refused'
+            ? "Signing is refused for this transaction, so it can't be sent again with your approval."
+            : blocked === 'checking'
+              ? 'Checking the transaction before it can be sent again…'
+              : undefined
     return (
       <div className="flex flex-col items-end gap-2 text-right" data-testid="execute-panel">
         <p className="max-w-md text-sm text-destructive break-all" data-testid="execute-error">
@@ -103,6 +115,12 @@ export function ExecutePanel(props: {
           , but Plain Safe couldn't confirm what happened to it: {state.reason}{' '}
           {explorer(latest(state.txHashes))}
         </p>
+        {/* A failed Send again leaves the earlier reason in place: show why this try failed */}
+        {execute.error && describeError(execute.error).split('\n')[0] !== state.reason && (
+          <p className="max-w-md text-sm text-destructive" data-testid="execute-retry-error">
+            {describeError(execute.error).split('\n')[0]}
+          </p>
+        )}
         <Button
           size="lg"
           data-testid="execute-check"
@@ -127,6 +145,19 @@ export function ExecutePanel(props: {
               one of them fails and its gas is wasted.
             </p>
           </>
+        )}
+        {resendHint && (
+          <p className="max-w-md text-xs text-muted-foreground" data-testid="execute-resend-hint">
+            {resendHint === 'unconfirmed' ? (
+              <>
+                If it was dropped, sending again also gives your approval. Type{' '}
+                <span className="font-mono font-semibold">{CONFIRM_WORD}</span> above to confirm
+                first.
+              </>
+            ) : (
+              resendHint
+            )}
+          </p>
         )}
       </div>
     )
