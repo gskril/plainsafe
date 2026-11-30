@@ -59,9 +59,16 @@ function setup() {
   const memory = memoryBackend()
   // Runs once, right after the next read, to stand in for a save made concurrently
   let afterNextGet: (() => Promise<unknown>) | undefined
+  // When set, every read after the next write fails, as a flaky IndexedDB might
+  const reads = { failAfterWrite: false, written: false }
   const backend: Backend = {
     ...memory,
+    put: async (store, key, value) => {
+      await memory.put(store, key, value)
+      reads.written = true
+    },
     get: async (store, key) => {
+      if (reads.failAfterWrite && reads.written) throw new Error('read failed')
       const value = await memory.get(store, key)
       const hook = afterNextGet
       afterNextGet = undefined
@@ -87,7 +94,7 @@ function setup() {
   const onNextGet = (f: () => Promise<unknown>) => {
     afterNextGet = f
   }
-  return { run, runEither, stored, seed, onNextGet }
+  return { run, runEither, stored, seed, onNextGet, reads }
 }
 
 const a = account()
@@ -151,6 +158,20 @@ describe('saving after signing (SPEC §3.9)', () => {
     expect(v.signatures.map((s) => s.signer).sort()).toEqual(sorted(a, b))
     expect(await stored()).toEqual(sorted(a, b))
   }, 30_000)
+
+  it('reports a written signature as saved, without a read after the write', async () => {
+    const { run, stored, seed, reads } = setup()
+    const first = await seed([await sign(b)])
+    // Reads work until the save writes, then fail
+    reads.failAfterWrite = true
+    reads.written = false
+    const owners = ownersRead(() => Effect.succeed([]))
+    const v = await run(saveSignedWith(first.pkg, [await sign(a)], 'created', owners.effect))
+    expect(reads.written).toBe(true)
+    expect(v.signatures.map((s) => s.signer).sort()).toEqual(sorted(a, b))
+    reads.failAfterWrite = false
+    expect(await stored()).toEqual(sorted(a, b))
+  })
 
   it("doesn't read owners when the merge stays under the cap", async () => {
     const { run, stored } = setup()

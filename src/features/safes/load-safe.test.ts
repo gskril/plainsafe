@@ -23,6 +23,12 @@ function fakeChain() {
       state.blockNumberCalls++
       return state.head
     },
+    // Unshared pins ask with a raw request (src/effect/rpc.test.ts covers viem's dedup)
+    request: async ({ method }: { method: string }) => {
+      if (method !== 'eth_blockNumber') throw new Error(`unexpected ${method}`)
+      state.blockNumberCalls++
+      return `0x${state.head.toString(16)}`
+    },
     getCode: async () => '0x6080',
     getStorageAt: async () => `0x${'0'.repeat(24)}${'11'.repeat(20)}`,
     getBalance: async () => 0n,

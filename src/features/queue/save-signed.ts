@@ -10,7 +10,7 @@ import { describeError } from '@/lib/errors'
 import { MAX_SIGNATURES, type PackageSignature, type SafeTxPackage } from '@/schemas/package'
 import { type PackageSource, packageKey, StoredPackage } from '@/schemas/stored-package'
 import { Storage } from '@/storage/service'
-import { getPackage, savePackage } from './store'
+import { savePackage } from './store'
 
 /** The Safe's current owners couldn't be confirmed, so nothing was saved (retryable). */
 export class OwnersUnavailable extends Data.TaggedError('OwnersUnavailable')<{
@@ -54,7 +54,7 @@ export const freshOwners = (chainId: number, safe: Address) =>
 
 /**
  * Merge `added` into `pkg` and the stored record of the same safeTxHash, and return the record as
- * stored. `currentOwners` runs only when the merge would go over the signature cap: up front, or
+ * written (no second read, which could fail after the write succeeded). `currentOwners` runs only when the merge would go over the signature cap: up front, or
  * once more if the record grew past it before the write. If it fails, nothing is written.
  */
 export const saveSignedWith = <E, R>(
@@ -87,17 +87,13 @@ export const saveSignedWith = <E, R>(
       prev?.package.signatures ?? [],
       mergeSignatures(pkg.signatures, added),
     ).length
-    if (total > MAX_SIGNATURES) yield* write(yield* ownersOrFail)
-    else {
-      // Another save can take the record over the cap between that read and this write; then
-      // refresh the owners and try once more against the record as it is now
-      const first = yield* Effect.either(write(undefined))
-      if (Either.isLeft(first)) {
-        if (first.left._tag !== 'InvalidRecord') return yield* Effect.fail(first.left)
-        yield* write(yield* ownersOrFail)
-      }
-    }
-    return (yield* getPackage(pkg.chainId, pkg.safe, base.hashes.safeTx)).verified
+    if (total > MAX_SIGNATURES) return (yield* write(yield* ownersOrFail)).saved
+    // Another save can take the record over the cap between that read and this write; then
+    // refresh the owners and try once more against the record as it is now
+    const first = yield* Effect.either(write(undefined))
+    if (Either.isRight(first)) return first.right.saved
+    if (first.left._tag !== 'InvalidRecord') return yield* Effect.fail(first.left)
+    return (yield* write(yield* ownersOrFail)).saved
   })
 
 export const saveSigned = (

@@ -181,7 +181,11 @@ export const pinBlock = (
     const recent = recentPins.get(chainId)
     if (share && recent && Date.now() - recent.at < PIN_SHARE_MS) return recent.block
     const block = (async () => {
-      const n = await client.getBlockNumber({ cacheTime: 0 })
+      // viem's getBlockNumber shares a pending request even with cacheTime 0 (withCache), so an
+      // unshared pin asks with a request of its own; it's still batched with the transport's
+      const n = share
+        ? await client.getBlockNumber({ cacheTime: 0 })
+        : BigInt(await client.request({ method: 'eth_blockNumber' }, { dedupe: false }))
       const seen = highestBlock.get(chainId) ?? 0n
       if (n === 0n || n + 100n < seen) {
         throw new Error(
