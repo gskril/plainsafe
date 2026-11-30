@@ -70,6 +70,7 @@ export function useTypedConfirmation(identity: string) {
 type SignState =
   | { readonly kind: 'checking' }
   | { readonly kind: 'refused' }
+  | { readonly kind: 'nonce-used' }
   | { readonly kind: 'no-wallet' }
   | { readonly kind: 'not-owner'; readonly account: string }
   | { readonly kind: 'signed' }
@@ -80,6 +81,7 @@ function signState(args: {
   pending: boolean
   banners?: readonly Banner[] | undefined
   safe?: SafeSnapshot | undefined
+  nonce: bigint
   account?: string | undefined
   signers: readonly string[]
   /** Owners who approved the hash onchain (approveHash). */
@@ -87,6 +89,8 @@ function signState(args: {
 }): SignState {
   if (args.pending || !args.banners || !args.safe) return { kind: 'checking' }
   if (signingRefused(args.banners)) return { kind: 'refused' }
+  // It can never execute, so a signature (or an approval, which costs gas) would be for nothing
+  if (args.safe.nonce !== undefined && args.nonce < args.safe.nonce) return { kind: 'nonce-used' }
   if (!args.account) return { kind: 'no-wallet' }
   const a = args.account.toLowerCase()
   if (!args.safe.owners?.some((o) => o.toLowerCase() === a))
@@ -98,6 +102,8 @@ function signState(args: {
 
 export function SignButton(
   props: ReviewContext & {
+    /** The transaction's nonce: once the Safe has used it, there's nothing to sign. */
+    nonce: bigint
     signers: readonly string[]
     onSign: () => void
     busy: boolean
@@ -120,6 +126,7 @@ export function SignButton(
     pending: props.pending,
     banners: props.banners,
     safe: props.safe,
+    nonce: props.nonce,
     account: connection.address,
     signers: props.signers,
     approvedBy: props.approvedBy,
@@ -135,6 +142,12 @@ export function SignButton(
       : 'Sign'
   return (
     <div className="flex flex-col items-end gap-2">
+      {state.kind === 'nonce-used' && (
+        <p className="text-sm text-muted-foreground" data-testid="sign-nonce-used">
+          Nonce {props.nonce.toString()} is already used onchain, so this transaction can never
+          execute and can't be signed.
+        </p>
+      )}
       {state.kind === 'no-wallet' && (
         <p className="text-sm text-muted-foreground">
           Connect an owner's wallet (top right) to sign.

@@ -76,6 +76,16 @@ export const checkCreation = (plan: CreationPlan, from?: Address) =>
     return { gas }
   })
 
+/** Whether there's code at the plan's predicted address: the creation happened, by any transaction. */
+export const isDeployed = (plan: CreationPlan) =>
+  Effect.gen(function* () {
+    const rpc = yield* Rpc
+    const client = yield* rpc.client(plan.chainId, 'create')
+    const endpoint = endpointOf(yield* rpc.chain(plan.chainId))
+    const code = yield* rpcCall(endpoint, () => client.getCode({ address: plan.address }))
+    return !!code && code !== '0x'
+  })
+
 /** The new Safe, read and checked like any added Safe (§3.2). The RPC may lag the receipt. */
 export const loadCreatedSafe = (chainId: number, address: Address) =>
   loadSafe(chainId, address).pipe(

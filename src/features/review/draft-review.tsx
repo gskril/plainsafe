@@ -45,6 +45,7 @@ function DraftReviewFor({ draft }: { draft: Draft }) {
         <div className="flex flex-col gap-3">
           <SignButton
             {...ctx}
+            nonce={draft.tx.nonce}
             signers={[]}
             busy={signAndSave.isPending}
             error={signAndSave.error}

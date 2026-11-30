@@ -3,7 +3,12 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { executedSigners } from '@/core/signatures'
 import { run } from '@/effect/run'
-import { historyStore, historyTarget, startHistory, stopHistory } from '@/features/history/manager'
+import {
+  historyStore,
+  historyTarget,
+  startHistory,
+  withHistoryStopped,
+} from '@/features/history/manager'
 import { executingTransaction } from '@/features/history/recover'
 import {
   getCheckpoint,
@@ -35,10 +40,11 @@ export function useStoredHistory(chainId: number, safe: Address) {
     enabled: !!checkpoint.data?.enabled,
   })
   const progress = state?.progress
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read whenever progress changes
+  const changedElsewhere = state?.changedElsewhere
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read whenever progress changes, or another tab resets or turns off this history
   useEffect(() => {
     void invalidateHistory(queryClient, chainId, safe)
-  }, [progress, queryClient, chainId, safe])
+  }, [progress, changedElsewhere, queryClient, chainId, safe])
   return { checkpoint, events, state }
 }
 
@@ -51,7 +57,18 @@ export const checkpointsQuery = {
   queryFn: () => run(listCheckpoints),
 }
 
-export const useHistoryCheckpoints = () => useQuery(checkpointsQuery)
+/** Re-read when another tab resets or turns off any Safe's history (Settings lists them all). */
+export function useHistoryCheckpoints() {
+  const queryClient = useQueryClient()
+  const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
+  let changedElsewhere = 0
+  for (const s of all.values()) changedElsewhere += s.changedElsewhere ?? 0
+  useEffect(() => {
+    if (changedElsewhere > 0)
+      void queryClient.invalidateQueries({ queryKey: checkpointsQuery.queryKey })
+  }, [changedElsewhere, queryClient])
+  return useQuery(checkpointsQuery)
+}
 
 /** Start a Safe's history over from its singleton's deploy block, and start its scan. */
 export function useResetHistory(chainId: number, safe: Address) {
@@ -59,8 +76,9 @@ export function useResetHistory(chainId: number, safe: Address) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ version, floor }: { version: string; floor: bigint }) => {
-      stopHistory(chainId, safe)
-      await run(resetHistory(chainId, safe, version, floor))
+      await withHistoryStopped(chainId, safe, () =>
+        run(resetHistory(chainId, safe, version, floor)),
+      )
       await invalidateHistory(queryClient, chainId, safe)
       // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
       const fresh = await run(getCheckpoint(chainId, safe))
@@ -75,8 +93,7 @@ export function useTurnOffHistory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ chainId, safe }: { chainId: number; safe: Address }) => {
-      stopHistory(chainId, safe)
-      await run(turnOffHistory(chainId, safe))
+      await withHistoryStopped(chainId, safe, () => run(turnOffHistory(chainId, safe)))
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.allHistory() }),
   })

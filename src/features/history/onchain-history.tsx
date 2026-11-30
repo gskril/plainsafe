@@ -102,7 +102,12 @@ export function OnchainHistory({
   }
 
   const progress = state?.progress
-  const status = state?.running ? 'scanning' : (cp.status ?? 'scanning')
+  // An unfinished checkpoint only means "scanning" while something is scanning it: this tab's
+  // worker, another tab's, or a reset about to start one. Otherwise the scan has stopped (its
+  // worker failed, say) and Refresh continues it.
+  const unfinished = cp.status === undefined || cp.status === 'scanning'
+  const active = state?.running || state?.elsewhere || resetHistory.isPending
+  const status = active ? 'scanning' : unfinished ? 'stopped' : (cp.status ?? 'stopped')
   const nonce = cp.onchainNonce !== undefined ? BigInt(cp.onchainNonce) : snapshot?.nonce
   // The worker's count is current as soon as a chunk commits; the list catches up a moment later
   const executions = progress?.executions ?? later.size
@@ -149,6 +154,8 @@ export function OnchainHistory({
             'Another Plain Safe tab is scanning this Safe.'
           ) : status === 'scanning' ? (
             `Scanning back… block ${progress?.scannedDownTo ?? cp.scannedDownTo ?? '…'} · ${executions}${of} transactions found.`
+          ) : status === 'stopped' ? (
+            `Scan stopped at block ${cp.scannedDownTo ?? '…'} · ${executions}${of} transactions found. Refresh to continue it.`
           ) : status === 'complete' ? (
             <>
               <Check className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />

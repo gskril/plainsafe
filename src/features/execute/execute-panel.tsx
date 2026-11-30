@@ -13,7 +13,10 @@ import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import { useChain } from '@/queries/settings'
 import type { PackageSignature } from '@/schemas/package'
+import { isExecuting } from './flow'
 import { useExecute } from './use-execute'
+
+const latest = (hashes: readonly Hex[]) => hashes[hashes.length - 1] as Hex
 
 export function ExecutePanel(props: {
   chainId: number
@@ -32,7 +35,8 @@ export function ExecutePanel(props: {
   const { safe, tx } = props
   const connection = useConnection()
   const chain = useChain(props.chainId)
-  const execute = useExecute()
+  const execute = useExecute(props.chainId, safe.address, props.safeTxHash)
+  const { state } = execute
   if (!safe.owners || safe.threshold === undefined || safe.nonce === undefined) return null
   if (safe.authenticity.status !== 'verified') return null
 
@@ -46,17 +50,85 @@ export function ExecutePanel(props: {
   // Only a new approval is gated: broadcasting enough existing signatures adds none.
   const blocked =
     plan.kind === 'ready' && plan.prevalidatedFor ? approvalBlocked(props.review) : undefined
-  const link = execute.txHash && chain ? explorerUrl(chain, 'tx', execute.txHash) : undefined
+  const explorer = (hash: Hex) => {
+    const href = chain && explorerUrl(chain, 'tx', hash)
+    return (
+      href && (
+        <a
+          href={href}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 underline"
+        >
+          explorer <ExternalLink className="size-3" />
+        </a>
+      )
+    )
+  }
 
-  if (execute.step === 'done' && execute.data) {
+  // A transaction that's been sent comes first: what the Safe's nonce says can't hide it
+  if (state.kind === 'done') {
     return (
       <p
         className="text-right text-sm text-emerald-700 dark:text-emerald-400"
         data-testid="execute-status"
       >
-        {execute.data.outcome === 'executed' ? 'Executed' : 'Executed, but the inner call failed'}{' '}
-        in {execute.data.hash}
+        {state.outcome === 'executed' ? 'Executed' : 'Executed, but the inner call failed'} in{' '}
+        {state.txHash}
       </p>
+    )
+  }
+  if (state.kind === 'pending') {
+    return (
+      <div className="flex flex-col items-end gap-2" data-testid="execute-panel">
+        <p className="text-right text-sm break-all">
+          Waiting for {latest(state.txHashes)}… {explorer(latest(state.txHashes))}
+        </p>
+        <Button size="lg" data-testid="execute" disabled>
+          Executing…
+        </Button>
+      </div>
+    )
+  }
+  if (state.kind === 'unconfirmed') {
+    // A resend that adds this owner's approval is gated like Execute
+    const canResend =
+      plan.kind === 'ready' && tx.nonce === safe.nonce && !!connection.address && !blocked
+    return (
+      <div className="flex flex-col items-end gap-2 text-right" data-testid="execute-panel">
+        <p className="max-w-md text-sm text-destructive break-all" data-testid="execute-error">
+          Sent as {latest(state.txHashes)}
+          {state.txHashes.length > 1 &&
+            ` (after ${state.txHashes.length - 1} earlier, still watched)`}
+          , but Plain Safe couldn't confirm what happened to it: {state.reason}{' '}
+          {explorer(latest(state.txHashes))}
+        </p>
+        <Button
+          size="lg"
+          data-testid="execute-check"
+          disabled={execute.isPending}
+          onClick={() => execute.mutate({ tx, signatures: '0x' })}
+        >
+          Check again
+        </Button>
+        {canResend && plan.kind === 'ready' && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="execute-resend"
+              disabled={execute.isPending}
+              onClick={() => execute.mutate({ tx, signatures: plan.signatures, resend: true })}
+            >
+              Send again
+            </Button>
+            <p className="max-w-md text-xs text-muted-foreground">
+              Only send again if your wallet shows that transaction was dropped. If both are mined,
+              one of them fails and its gas is wasted.
+            </p>
+          </>
+        )}
+      </div>
     )
   }
   if (tx.nonce > safe.nonce) {
@@ -113,44 +185,19 @@ export function ExecutePanel(props: {
           {describeError(execute.error).split('\n')[0]}
         </p>
       )}
-      {execute.step === 'pending' && (
-        <p className="text-sm">
-          Waiting for {execute.txHash}…{' '}
-          {link && (
-            <a
-              href={link}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1 underline"
-            >
-              explorer <ExternalLink className="size-3" />
-            </a>
-          )}
-        </p>
-      )}
       <Button
         size="lg"
         data-testid="execute"
-        disabled={!connection.address || execute.isPending || blocked !== undefined}
-        onClick={() =>
-          execute.mutate({
-            chainId: props.chainId,
-            safe: safe.address,
-            tx,
-            safeTxHash: props.safeTxHash,
-            signatures: plan.signatures,
-          })
-        }
+        disabled={!connection.address || isExecuting(state) || blocked !== undefined}
+        onClick={() => execute.mutate({ tx, signatures: plan.signatures })}
       >
         {blocked === 'checking'
           ? 'Checking…'
-          : execute.step === 'estimating'
+          : state.kind === 'estimating'
             ? 'Estimating gas…'
-            : execute.step === 'wallet'
+            : state.kind === 'wallet'
               ? 'Confirm in your wallet…'
-              : execute.step === 'pending'
-                ? 'Executing…'
-                : 'Execute'}
+              : 'Execute'}
       </Button>
     </div>
   )
