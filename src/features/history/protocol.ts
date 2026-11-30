@@ -19,11 +19,13 @@ export type FromWorker =
   | { readonly type: 'done' }
   | { readonly type: 'error'; readonly message: string }
 
-/** Progress for other tabs, on a BroadcastChannel. */
-export interface Broadcast {
-  readonly key: string
-  readonly progress: ScanProgress
-}
+/**
+ * For other tabs, on a BroadcastChannel: a scan's progress, or `stop` when this Safe's history is
+ * being reset or turned off, so a scan running elsewhere can't write over that.
+ */
+export type Broadcast =
+  | { readonly key: string; readonly progress: ScanProgress }
+  | { readonly key: string; readonly stop: true }
 
 export const CHANNEL = 'plainsafe:history'
 export const lockName = (key: string) => `plainsafe:history:${key}`
