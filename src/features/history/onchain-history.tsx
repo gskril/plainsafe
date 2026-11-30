@@ -115,7 +115,7 @@ export function OnchainHistory({
           <TooltipButton
             variant="ghost"
             size="sm"
-            disabled={state?.running}
+            disabled={state?.running || state?.resetting}
             onClick={() => start(cp)}
             tip="Scan the blocks since the last scan for new transactions. This also runs whenever you open this page."
           >

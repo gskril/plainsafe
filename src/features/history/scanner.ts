@@ -6,7 +6,7 @@ import {
   createReverseIndexer,
   type Entry,
   errorInfo,
-  type ScanStorage,
+  type memoryStorage,
   type Snapshot,
   shortMessage,
 } from 'reverse-evm-indexer'
@@ -46,6 +46,9 @@ export interface ScanProgress {
  * the old copy is deleted once the new one completes.
  */
 export const HISTORY_FORMAT = 1
+
+/** In tests, scans are kept in memory. */
+type ScanStorage = ReturnType<typeof memoryStorage>
 
 /** The library database the scans live in: a rebuildable cache, left out of Back up (SPEC §9.5). */
 const DB_NAME = 'plainsafe-history'
@@ -87,15 +90,24 @@ export const toHistoryEvent = (e: Entry<SafeEventValue>): HistoryEvent => ({
 
 const nonceAbi = parseAbi(['function nonce() view returns (uint256)'])
 
-/** The Safe's onchain nonce, with a few retries for temporary errors. Never rejects. */
+/**
+ * The Safe's onchain nonce at `block`: the scan's latest block, so it counts the same
+ * executions the scan found. A few retries for temporary errors. Never rejects.
+ */
 async function readNonce(
   client: Client,
   safe: Address,
+  block: bigint | undefined,
 ): Promise<{ nonce: bigint } | { error: string }> {
   for (let attempt = 1; ; attempt++) {
     try {
       return {
-        nonce: await readContract(client, { address: safe, abi: nonceAbi, functionName: 'nonce' }),
+        nonce: await readContract(client, {
+          address: safe,
+          abi: nonceAbi,
+          functionName: 'nonce',
+          ...(block !== undefined ? { blockNumber: block } : {}),
+        }),
       }
     } catch (e) {
       if (attempt >= 4 || classifyLogError(errorInfo(e)) !== 'temporary')
@@ -142,9 +154,7 @@ export async function scanHistory(args: {
   signal?: AbortSignal
   locks?: LockManager | null
 }): Promise<ScanProgress> {
-  const { client, target } = args
-  const nonce = readNonce(client, target.safe)
-  const { storage, locks } = args
+  const { client, target, storage, locks } = args
   const result = await historyIndexer(target, {
     ...(storage ? { storage } : {}),
     ...(locks !== undefined ? { locks } : {}),
@@ -161,7 +171,7 @@ export async function scanHistory(args: {
     return toProgress(result, 'unavailable', target.floor, {
       reason: result.error ?? 'The scan stopped.',
     })
-  const read = await nonce
+  const read = await readNonce(client, target.safe, result.latestBlock)
   if ('error' in read)
     return toProgress(result, 'unavailable', target.floor, { reason: read.error })
   const events = result.entries

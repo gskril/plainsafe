@@ -3,7 +3,12 @@ import { useEffect, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { executedSigners } from '@/core/signatures'
 import { run } from '@/effect/run'
-import { historyStore, historyTarget, startHistory, stopHistory } from '@/features/history/manager'
+import {
+  historyStore,
+  historyTarget,
+  startHistory,
+  whileResetting,
+} from '@/features/history/manager'
 import { executingTransaction } from '@/features/history/recover'
 import { type HistoryTarget, historyIndexer, readHistory } from '@/features/history/scanner'
 import {
@@ -67,13 +72,13 @@ export function useResetHistory(chainId: number, safe: Address) {
   return useMutation({
     mutationFn: async ({ version, floor }: { version: string; floor: bigint }) => {
       const target: HistoryTarget = { chainId, safe, version, floor }
-      // Terminating this tab's worker frees its lock, so reset() needn't wait for it
-      stopHistory(chainId, safe)
-      // A fresh record first, so the view shows a scan starting while reset() waits for one
-      // running in another tab
-      await run(putHistorySafe(target))
-      await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
-      await historyIndexer(target).reset()
+      await whileResetting(chainId, safe, async () => {
+        // The record first, so the view shows history on while reset() waits for a scan
+        // running in another tab
+        await run(putHistorySafe(target))
+        await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
+        await historyIndexer(target).reset()
+      })
       await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
       // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
       const fresh = await run(getHistorySafe(chainId, safe))
@@ -87,14 +92,15 @@ export function useResetHistory(chainId: number, safe: Address) {
 export function useTurnOffHistory() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async (h: HistorySafe) => {
-      stopHistory(h.chainId, h.safe)
-      // Off at once (nothing restarts it), then the scan is deleted
-      await run(removeHistorySafe(h.chainId, h.safe))
-      await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
-      // Not awaited: reset() waits for a scan another tab is running to finish, then deletes it
-      void historyIndexer(historyTargetOf(h)).reset()
-    },
+    mutationFn: (h: HistorySafe) =>
+      whileResetting(h.chainId, h.safe, async () => {
+        // Off at once: no worker starts or keeps scanning without the record (history.worker.ts)
+        await run(removeHistorySafe(h.chainId, h.safe))
+        await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
+        // Waits for a scan in another tab; that worker stops at its next chunk once it sees
+        // the record gone
+        await historyIndexer(historyTargetOf(h)).reset()
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.allHistory() }),
   })
 }

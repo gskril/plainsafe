@@ -15,10 +15,13 @@ export interface HistoryState {
   readonly running: boolean
   /** Another tab holds the scan; this tab's worker follows it. */
   readonly elsewhere: boolean
+  /** Rebuild or Turn off is deleting the stored scan: no scan starts until it's done. */
+  readonly resetting?: boolean
   readonly error?: string
 }
 
 const workers = new Map<string, Worker>()
+const resetting = new Set<string>()
 let states: ReadonlyMap<string, HistoryState> = new Map()
 const listeners = new Set<() => void>()
 
@@ -49,7 +52,7 @@ export function historyTarget(settings: Settings, h: HistorySafe): ScanTarget | 
 
 export function startHistory(target: ScanTarget) {
   const key = historyKey(target.chainId, target.safe)
-  if (workers.has(key)) return
+  if (workers.has(key) || resetting.has(key)) return
   const worker = new Worker(new URL('./history.worker.ts', import.meta.url), { type: 'module' })
   const logIds = new Map<number, number>()
   worker.onmessage = (ev: MessageEvent<FromWorker>) => {
@@ -93,11 +96,22 @@ function stop(key: string) {
   set(key, { running: false, elsewhere: false })
 }
 
-/** Stop a Safe's scan in this tab and forget its progress (Rebuild, Turn off). */
-export function stopHistory(chainId: number, safe: string) {
+/**
+ * Stops a Safe's scan in this tab and runs `reset` (Rebuild, Turn off), with no scan starting
+ * in this tab meanwhile. Its progress is forgotten.
+ */
+export async function whileResetting(chainId: number, safe: string, reset: () => Promise<void>) {
   const key = historyKey(chainId, safe)
+  // Terminating this tab's worker frees its lock, so the indexer's reset() needn't wait for it
   stop(key)
-  replace(key, undefined)
+  resetting.add(key)
+  replace(key, { running: false, elsewhere: false, resetting: true })
+  try {
+    await reset()
+  } finally {
+    resetting.delete(key)
+    replace(key, undefined)
+  }
 }
 
 /** A new RPC or chain configuration: stop every scan; they restart with the new settings. */

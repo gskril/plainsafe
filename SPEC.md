@@ -1067,14 +1067,14 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
   - **Recent activity first,** which is what people look at. It also allows "load more" paging.
   - **Progress is known.** The onchain nonce says how many executions exist, so the UI can show "12 of 40 transactions loaded."
 - **Floor:** the block where that Safe version's singleton was deployed, bundled for Mainnet and Sepolia by the gen script (0 on custom chains). Reaching the floor without finding `SafeSetup` means the history is incomplete.
-- **Which scan:** the indexer's `id` is `plainsafe:history:<chainId>:<safe>`, and its `version` is `HISTORY_FORMAT` (1), bumped whenever a log would be stored differently. A higher `version` scans again from scratch, and the old copy is deleted once the new scan completes.
+- **Which scan:** the indexer's `id` is `plainsafe:history:<chainId>:<safe>`, and its `version` is `HISTORY_FORMAT` (1), bumped whenever a log would be stored differently. A higher `version` deletes the old copy and scans again from scratch.
 - **Chunk sizes** (the library's):
   - Start at 1,000,000 blocks.
   - **Range errors** ("max block range", "ranges over N", "limited to N blocks") shrink the chunk tenfold (1M, 100k, 10k…), or straight to the limit the RPC names in its error. If even a 1-block chunk fails, the RPC counts as refusing.
   - **Timeouts, 429s and other temporary errors** are retried 1 s, 2 s, 4 s, then 8 s apart, up to 8 attempts (about a minute). Public RPCs fail intermittently: MEV Blocker's `eth_getLogs` failed about 4 calls in 10 at times.
   - The working chunk size is remembered per RPC, keyed by a hash of its URL.
 - **When the scan stops:** `SafeSetup` found, the floor reached, the RPC refuses or keeps failing (unavailable, with the library's message), or the user cancels.
-- **Completeness:** when a scan ends, the worker checks it (above) against the Safe's onchain nonce, read alongside the scan: complete, incomplete (with the reason) or unavailable.
+- **Completeness:** when a scan ends, the worker checks it (above) against the Safe's onchain nonce, read at the scan's latest block so both count the same executions: complete, incomplete (with the reason) or unavailable.
 - **Finality:**
   - The backwards scan starts at the **`finalized`** block. An RPC without the `finalized` tag is treated as final 96 blocks behind the tip.
   - Blocks above it, the tip window (about 64–96 blocks on Mainnet), are **re-fetched in full on every run and never stored**. Reorgs need no bookkeeping. The worker passes the tip's events to the view with its progress; after a reload, the view shows what's stored until its run fetches the tip again.
@@ -1089,10 +1089,11 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
   - After every chunk, the indexer commits that chunk's events and its checkpoint (`finalizedHead`, `scannedDownTo`, chunk size, floor) **in one transaction**, and writes nothing if another writer changed the scan since it last saw it.
   - Events are keyed by `namespace/block:logIndex`, so writes can be repeated safely. A chunk that was interrupted halfway is simply fetched again.
   - When the app starts, every Safe with history on whose backfill hasn't finished resumes.
-- **Several tabs:** the library takes a Web Lock per scan id (`reverse-evm-indexer:plainsafe:history:<id>`), so only one worker scans a given Safe. A worker in another tab becomes a follower: it relays the scanning tab's progress (the view says "Another Plain Safe tab is scanning this Safe."), and it's kept running, so if the scanning tab closes it takes over from the last saved chunk. When the scan finishes, followers end with its result.
+- **Several tabs:** the library takes a Web Lock per scan id (`reverse-evm-indexer:plainsafe:history:<id>`), so only one worker scans a given Safe. A worker in another tab becomes a follower: it relays the scanning tab's progress (the view says "Another Plain Safe tab is scanning this Safe."), and it's kept running, so if the scanning tab closes it takes over from the last saved chunk. When the scan finishes, followers end with its result (or, if its last message comes late, run a quick refresh of the tip window).
+- **Only while on:** the worker checks the Safe's `history_safes` record before it starts and, while scanning, at most once a second. With the record gone (Turn off in any tab), it stops at the next chunk and deletes what it saved.
 - **netguard inside the worker:** a worker has its own `fetch`, so the worker imports `netguard` first, receives the allowlist from the main thread when it starts, and forwards every log entry to the main thread's network log. The viem client it gives the indexer uses netguard's `fetchFn`. **Without this, the worker would bypass the network rule.**
 - **Settings changes:** a new RPC or chain configuration makes the main thread terminate and restart the worker. Terminating it frees its lock at once.
-- **Rebuild** stops this tab's worker, calls the indexer's `reset()` (which waits for a scan running in another tab to finish), and starts again. **Turn off** stops the worker and deletes the Safe's `history_safes` record, so nothing restarts it, then calls `reset()` without waiting on it.
+- **Rebuild** stops this tab's worker, calls the indexer's `reset()` (which waits for a scan running in another tab to finish), and starts again. **Turn off** stops the worker, deletes the Safe's `history_safes` record (the view shows off at once), then calls `reset()`; a scan in another tab stops at its next chunk, so the wait is short. While either runs, no scan starts in that tab (Refresh is disabled), and a failure to delete is shown.
 - **When it runs:** once the user turns history on for a Safe, the backfill runs until it finishes while the app is open in any tab (in the background is fine). After that, updates happen only when the History view opens or on a manual refresh. There is no background polling.
 - **Why not the alternatives:**
   - **A SharedWorker** has patchy support (notably Chrome for Android).

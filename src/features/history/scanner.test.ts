@@ -71,6 +71,8 @@ function fakeChain(opts: { refuse?: boolean } = {}) {
       execution(9_550n, 4),
     ],
     ranges: [] as [bigint, bigint][],
+    /** The block each nonce read was made at. */
+    nonceBlocks: [] as string[],
   }
   const block = (n: bigint) => ({
     number: toHex(n),
@@ -104,6 +106,7 @@ function fakeChain(opts: { refuse?: boolean } = {}) {
         return block(BigInt(tag))
       }
       case 'eth_call':
+        state.nonceBlocks.push(params[1] as string)
         return encodeFunctionResult({ abi: nonceAbi, functionName: 'nonce', result: state.nonce })
       case 'eth_getLogs': {
         const [f] = params as [{ fromBlock: Hex; toBlock: Hex }]
@@ -178,6 +181,13 @@ describe('history scan (SPEC §11)', () => {
     const r = await scan(client, storage)
     expect(r).toMatchObject({ status: 'incomplete', executions: 4, onchainNonce: 5n })
     expect(r.reason).toBe("Found 4 executions, but the Safe's nonce is 5.")
+  })
+
+  it("reads the nonce at the scan's latest block, so both count the same executions", async () => {
+    const { storage } = setup()
+    const { client, state } = fakeChain()
+    await scan(client, storage)
+    expect(state.nonceBlocks).toEqual([toHex(state.latest)])
   })
 
   it('is incomplete when the floor is reached without the creation', async () => {
