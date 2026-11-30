@@ -1,68 +1,60 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
 import type { Address, Hex } from 'viem'
 import { useSendTransaction } from 'wagmi'
 import { execTransactionData, executionOutcome, withGasHeadroom } from '@/core/execution'
 import type { SafeTx } from '@/core/safe-tx'
 import { run } from '@/effect/run'
 import { setExecution } from '@/features/queue/store'
+import { describeError } from '@/lib/errors'
+import { useKeyed } from '@/lib/keyed-store'
 import { keys } from '@/queries/keys'
 import { useAccountOn } from '@/wallet/use-account-on'
+import { executionKey, executions, runExecution } from './flow'
 import { estimateExecution, waitForReceipt } from './program'
 
-type ExecStep = 'idle' | 'estimating' | 'wallet' | 'pending' | 'done'
-
-export function useExecute() {
+/**
+ * Execute one stored package. `state` is shared by every screen showing this package and outlives
+ * them (flow.ts), so a sent transaction is never offered for sending again by accident.
+ */
+export function useExecute(chainId: number, safe: Address, safeTxHash: Hex) {
   const accountOn = useAccountOn()
   const send = useSendTransaction()
   const queryClient = useQueryClient()
-  const [step, setStep] = useState<ExecStep>('idle')
-  const [txHash, setTxHash] = useState<Hex>()
+  const key = executionKey(chainId, safe, safeTxHash)
+  const state = useKeyed(executions, key)
 
   const mutation = useMutation({
-    mutationFn: async (args: {
-      chainId: number
-      safe: Address
-      tx: SafeTx
-      safeTxHash: Hex
-      signatures: Hex
-    }) => {
-      const from = await accountOn(args.chainId, 'Connect a wallet to execute.')
-      const data = execTransactionData(args.tx, args.signatures)
-      setStep('estimating')
-      const gas = await run(estimateExecution(args.chainId, args.safe, from, data))
-      setStep('wallet')
-      const hash = await send.mutateAsync({
-        to: args.safe,
-        data,
-        gas: withGasHeadroom(gas),
-        chainId: args.chainId,
-      })
-      setTxHash(hash)
-      setStep('pending')
-      const receipt = await run(waitForReceipt(args.chainId, hash))
-      if (receipt.status === 'reverted')
-        throw new Error(`The transaction ${hash} reverted onchain. Nothing was executed.`)
-      const outcome = executionOutcome(receipt.logs, args.safe, args.safeTxHash)
-      if (!outcome)
-        throw new Error(
-          `Transaction ${hash} succeeded, but it didn't execute this Safe transaction.`,
-        )
-      await run(
-        setExecution(args.chainId, args.safe, args.safeTxHash, {
-          status: outcome,
-          txHash: hash,
-          at: new Date().toISOString(),
-        }),
-      )
-      setStep('done')
-      return { hash, outcome }
-    },
-    onError: () => setStep('idle'),
-    onSettled: (_, __, args) => {
-      void queryClient.invalidateQueries({ queryKey: keys.packages(args.chainId, args.safe) })
-      void queryClient.invalidateQueries({ queryKey: keys.safe(args.chainId, args.safe) })
+    mutationFn: (args: { tx: SafeTx; signatures: Hex; resend?: boolean }) =>
+      runExecution(
+        executions,
+        key,
+        {
+          send: async (onStep) => {
+            const from = await accountOn(chainId, 'Connect a wallet to execute.')
+            const data = execTransactionData(args.tx, args.signatures)
+            onStep('estimating')
+            const gas = await run(estimateExecution(chainId, safe, from, data))
+            onStep('wallet')
+            return send.mutateAsync({ to: safe, data, gas: withGasHeadroom(gas), chainId })
+          },
+          waitForReceipt: (hash) => run(waitForReceipt(chainId, hash)),
+          outcome: (logs) => executionOutcome(logs, safe, safeTxHash),
+          record: ({ status, txHash }) =>
+            run(
+              setExecution(chainId, safe, safeTxHash, {
+                status,
+                txHash,
+                at: new Date().toISOString(),
+              }),
+            ),
+          describeError: (e) => describeError(e).split('\n')[0] ?? '',
+        },
+        { resend: args.resend ?? false },
+      ),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.packages(chainId, safe) })
+      void queryClient.invalidateQueries({ queryKey: keys.safe(chainId, safe) })
     },
   })
-  return { ...mutation, step, txHash }
+  return { ...mutation, state }
 }

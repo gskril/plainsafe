@@ -17,11 +17,18 @@ import { Label } from '@/components/ui/label'
 import { type CreationPlan, ownersProblem, planCreation } from '@/core/create-safe'
 import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
+import { useKeyed } from '@/lib/keyed-store'
 import { useResolvedAddress } from '@/queries/ens'
 import { useCreationCheck } from '@/queries/safes'
 import { useChain, useLoadedSettings } from '@/queries/settings'
 import { AddTabs, ChainPicker } from './add-safe'
-import { type CreateStep, useCreateSafe } from './use-create-safe'
+import {
+  type CreateState,
+  creationKey,
+  creations,
+  isCreating,
+  useCreateSafe,
+} from './use-create-safe'
 
 interface OwnerInput {
   readonly id: number
@@ -32,13 +39,14 @@ interface OwnerInput {
 /** A fresh random saltNonce per form, so the same owners can create more than one Safe. */
 const randomSaltNonce = () => BigInt(bytesToHex(crypto.getRandomValues(new Uint8Array(32))))
 
-const CREATE_BUTTON: Record<CreateStep, string> = {
+const CREATE_BUTTON: Record<CreateState['step'], string> = {
   idle: 'Create Safe',
   checking: 'Checking…',
   wallet: 'Confirm in your wallet…',
   pending: 'Creating…',
+  unconfirmed: 'Check again',
   verifying: 'Checking the new Safe…',
-  done: 'Create Safe',
+  done: 'Open the new Safe',
 }
 
 export function CreateSafe() {
@@ -72,6 +80,8 @@ export function CreateSafe() {
     }
   const setOwner = (id: number, patch: Partial<OwnerInput>) =>
     setOwners((list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)))
+  // While a creation is under way the form is locked: its review must stay the one being sent
+  const busy = isCreating(useKeyed(creations, plan ? creationKey(plan) : ''))
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">
@@ -84,72 +94,74 @@ export function CreateSafe() {
           if (plan) setReviewing(true)
         }}
       >
-        <ChainPicker value={chainId} onChange={edit(setChainId)} />
-        <div className="flex flex-col gap-3">
-          {owners.map((o, i) => (
-            <OwnerRow
-              key={o.id}
-              chainId={chainId ?? 1}
-              label={`Owner ${i + 1}`}
-              text={o.text}
-              onText={edit((text: string) => setOwner(o.id, { text }))}
-              onResolved={(address) => setOwner(o.id, { address })}
-              onRemove={
-                owners.length > 1
-                  ? edit(() => setOwners((l) => l.filter((x) => x.id !== o.id)))
-                  : undefined
-              }
-            />
-          ))}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={edit(() => {
-              setOwners((l) => [...l, { id: nextId, text: '' }])
-              setNextId((n) => n + 1)
-            })}
-          >
-            <Plus /> Add owner
-          </Button>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="threshold">Signatures needed</Label>
-          <div className="flex items-center gap-2 text-sm">
-            <Select
-              id="threshold"
-              value={t}
-              onChange={(e) => edit(setThreshold)(Number(e.target.value))}
-              className="w-20"
+        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+          <ChainPicker value={chainId} onChange={edit(setChainId)} />
+          <div className="flex flex-col gap-3">
+            {owners.map((o, i) => (
+              <OwnerRow
+                key={o.id}
+                chainId={chainId ?? 1}
+                label={`Owner ${i + 1}`}
+                text={o.text}
+                onText={edit((text: string) => setOwner(o.id, { text }))}
+                onResolved={(address) => setOwner(o.id, { address })}
+                onRemove={
+                  owners.length > 1
+                    ? edit(() => setOwners((l) => l.filter((x) => x.id !== o.id)))
+                    : undefined
+                }
+              />
+            ))}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="self-start"
+              onClick={edit(() => {
+                setOwners((l) => [...l, { id: nextId, text: '' }])
+                setNextId((n) => n + 1)
+              })}
             >
-              {owners.map((o, i) => (
-                <option key={o.id} value={i + 1}>
-                  {i + 1}
-                </option>
-              ))}
-            </Select>
-            <span className="text-muted-foreground">
-              of {owners.length} owner{owners.length === 1 ? '' : 's'}
-            </span>
+              <Plus /> Add owner
+            </Button>
           </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="safe-name">Name (optional, saved to your address book)</Label>
-          <Input
-            id="safe-name"
-            value={name}
-            maxLength={64}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Team treasury"
-          />
-        </div>
-        {problem && <p className="text-sm text-destructive">{problem}</p>}
-        {!reviewing && (
-          <Button type="submit" className="self-start" disabled={!plan}>
-            Review
-          </Button>
-        )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="threshold">Signatures needed</Label>
+            <div className="flex items-center gap-2 text-sm">
+              <Select
+                id="threshold"
+                value={t}
+                onChange={(e) => edit(setThreshold)(Number(e.target.value))}
+                className="w-20"
+              >
+                {owners.map((o, i) => (
+                  <option key={o.id} value={i + 1}>
+                    {i + 1}
+                  </option>
+                ))}
+              </Select>
+              <span className="text-muted-foreground">
+                of {owners.length} owner{owners.length === 1 ? '' : 's'}
+              </span>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="safe-name">Name (optional, saved to your address book)</Label>
+            <Input
+              id="safe-name"
+              value={name}
+              maxLength={64}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Team treasury"
+            />
+          </div>
+          {problem && <p className="text-sm text-destructive">{problem}</p>}
+          {!reviewing && (
+            <Button type="submit" className="self-start" disabled={!plan}>
+              Review
+            </Button>
+          )}
+        </fieldset>
       </form>
       {reviewing && plan && <Review plan={plan} name={name} />}
     </div>
@@ -196,12 +208,15 @@ function OwnerRow(props: {
 function Review({ plan, name }: { plan: CreationPlan; name: string }) {
   const connection = useConnection()
   const check = useCreationCheck(plan, connection.address)
-  const create = useCreateSafe()
+  const create = useCreateSafe(plan)
+  const { state } = create
+  // Once a transaction is sent, the pre-send check no longer applies (the address is taken)
+  const sent = 'txHash' in state
   const [, navigate] = useLocation()
   const chain = useChain(plan.chainId)
   const chainName = chain?.name ?? `chain ${plan.chainId}`
   const { version, l2, singleton, factory, fallbackHandler } = plan.contracts
-  const txLink = create.txHash && chain ? explorerUrl(chain, 'tx', create.txHash) : undefined
+  const txLink = 'txHash' in state && chain ? explorerUrl(chain, 'tx', state.txHash) : undefined
 
   return (
     <Card data-testid="create-review">
@@ -242,7 +257,7 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
           </span>
         </div>
 
-        <div data-testid="create-check" data-status={check.status}>
+        <div data-testid="create-check" data-status={check.status} hidden={sent}>
           {check.isPending && (
             <p className="text-muted-foreground">Checking Safe's contracts on {chainName}…</p>
           )}
@@ -255,7 +270,7 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
           )}
         </div>
 
-        {!connection.address && (
+        {!connection.address && !sent && (
           <p className="text-muted-foreground">Connect a wallet to pay the gas and create it.</p>
         )}
         {create.error && (
@@ -263,9 +278,10 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
             {describeError(create.error).split('\n')[0]}
           </p>
         )}
-        {create.step === 'pending' && (
-          <p>
-            Waiting for {create.txHash}…{' '}
+        {(state.step === 'pending' || state.step === 'unconfirmed') && (
+          <p className="break-all">
+            {state.step === 'pending' ? 'Waiting for' : 'Sent as'} {state.txHash}
+            {state.step === 'pending' ? '…' : '. Check again to finish adding the Safe.'}{' '}
             {txLink && (
               <a
                 href={txLink}
@@ -281,15 +297,15 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
         <Button
           className="self-start"
           data-testid="create-safe"
-          disabled={!connection.address || !check.data || create.isPending}
+          disabled={isCreating(state) || (!sent && (!connection.address || !check.data))}
           onClick={() =>
             create.mutate(
-              { plan, name },
+              { name },
               { onSuccess: () => navigate(`/safe/${plan.chainId}/${plan.address}`) },
             )
           }
         >
-          {CREATE_BUTTON[create.step]}
+          {CREATE_BUTTON[state.step]}
         </Button>
       </CardContent>
     </Card>

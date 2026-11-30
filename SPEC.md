@@ -240,6 +240,11 @@ Every transaction is reviewed on the same screen, whether you built it or import
   - So the translator decodes both: a `GS013` string, or the inner call's error (`Error(string)`, `Panic`, or a custom error decoded with the target's ABI when known).
 - The explorer link comes from the chain config. It is **only a link; the app never fetches it**.
 - After the transaction is sent, the app waits for the receipt, parses `ExecutionSuccess` or `ExecutionFailure`, marks the package **executed** or **failed** with the transaction hash, and records it in local history.
+- **A sent transaction isn't forgotten while the app is open** (`features/execute/flow.ts`). The steps are idle → estimating → wallet → pending → done, held in memory per package rather than in the screen, so leaving the review screen and coming back shows the same step and never a fresh **Execute** button.
+  - If the receipt can't be read (the RPC fails or the wait times out) or the result can't be stored, the package is **unconfirmed**: the screen shows the hash and **Check again**, which waits for that same transaction instead of sending another.
+  - **Send again** is offered beside it, with a warning, for a transaction the wallet dropped.
+  - A revert, or a receipt that doesn't contain this execution, is final: the package goes back to idle.
+  - This doesn't survive a reload. After one, a package whose execution wasn't recorded shows as "Nonce used" once the Safe's nonce moves (§3.9).
 
 ### 3.9 Queue and local history
 
@@ -353,6 +358,7 @@ Agreed 2026-09-26. `#/add/new`, a tab on the Add a Safe screen.
    - These checks run again right before sending, from the connected account, with a gas estimate.
 4. **Sending:** the wallet sends one transaction to the factory (switching chains first if needed). The receipt's `ProxyCreation` event, from the factory, must name the predicted address.
 5. **Afterwards:** the new Safe is loaded and checked like any added Safe (§3.2, §4.2), retrying for a few seconds while the RPC catches up with the receipt. Only a **verified** Safe is saved to My Safes (with its name in the address book, if given), and the app opens its overview.
+6. **If a step after sending fails** (the receipt can't be read, or the new Safe can't be loaded or saved), the transaction's hash is kept and the button becomes **Check again**, which picks up from that transaction. Sending again could only fail, since the address is taken. A revert, or a receipt that didn't create the predicted address, goes back to the start. The form is locked while a creation is under way.
 
 The proxy creation code for each factory is bundled (read from Mainnet by the gen script, §4.2), so the address needs no request. Unit tests predict the addresses of two real Mainnet Safes (one `Safe`, one `SafeL2`) from their creation calls. `test/integration/create-safe-mainnet.test.ts` creates one through `eth_simulateV1` and reads back its owners, threshold and nonce. Checked 2026-09-26 in the browser: a 2-of-3 Safe on a Sepolia fork (verified `Safe` v1.4.1) and on a Base fork (verified `SafeL2` v1.4.1), and a chain without Safe's contracts, which stops at review.
 
