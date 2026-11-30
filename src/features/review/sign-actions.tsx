@@ -14,7 +14,22 @@ import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import type { ReviewContext } from './review-screen'
 
-const CONFIRM_WORD = 'DELEGATECALL'
+export const CONFIRM_WORD = 'DELEGATECALL'
+
+/**
+ * What still blocks a new owner approval, however it's given: a signature, an onchain approval,
+ * or a pre-validated signature by executing (SPEC §3.8, §7.4). One gate for all three.
+ */
+export function approvalBlocked(args: {
+  pending: boolean
+  banners?: readonly Banner[] | undefined
+  typed: string
+}): 'checking' | 'refused' | 'unconfirmed' | undefined {
+  if (args.pending || !args.banners) return 'checking'
+  if (signingRefused(args.banners)) return 'refused'
+  if (needsTypedConfirmation(args.banners) && args.typed !== CONFIRM_WORD) return 'unconfirmed'
+  return undefined
+}
 
 type SignState =
   | { readonly kind: 'checking' }
@@ -56,10 +71,15 @@ export function SignButton(
     onApprove?: (() => void) | undefined
     approveBusy?: boolean
     approveError?: Error | null
+    /** The typed confirmation, when the page shares it with Execute (SPEC §3.8). */
+    typed?: string
+    onTypedChange?: (typed: string) => void
   },
 ) {
   const connection = useConnection()
-  const [typed, setTyped] = useState('')
+  const [ownTyped, setOwnTyped] = useState('')
+  const typed = props.typed ?? ownTyped
+  const setTyped = props.onTypedChange ?? setOwnTyped
   const state = signState({
     pending: props.pending,
     banners: props.banners,
@@ -69,7 +89,8 @@ export function SignButton(
     approvedBy: props.approvedBy,
   })
   const confirm = props.banners ? needsTypedConfirmation(props.banners) : false
-  const unconfirmed = confirm && typed !== CONFIRM_WORD
+  const unconfirmed =
+    approvalBlocked({ pending: props.pending, banners: props.banners, typed }) === 'unconfirmed'
   const error = props.error ?? props.approveError
   const label = props.simulationFailed
     ? 'Sign anyway'

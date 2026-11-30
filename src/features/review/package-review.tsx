@@ -1,5 +1,6 @@
 // #/safe/:chainId/:address/tx/:safeTxHash: a stored package (SPEC §3.4–§3.8).
 import { ExternalLink } from 'lucide-react'
+import { useState } from 'react'
 import { type Address, type Hex, isHex } from 'viem'
 import { useLocation, useParams } from 'wouter'
 import { explorerUrl } from '@/chains'
@@ -93,6 +94,8 @@ function PackageSections({
   const approvals = useApprovals(chainId, snapshot, safeTxHash)
   const signAndSave = useSignAndSave(chainId, safe, tx)
   const approve = useApproveHash()
+  // One typed confirmation for Sign, Approve onchain and an Execute that adds an approval (§3.8)
+  const [typed, setTyped] = useState('')
   return (
     <>
       {execution && <ExecutionState chainId={chainId} execution={execution} />}
@@ -125,6 +128,8 @@ function PackageSections({
             }
             approveBusy={approve.isPending}
             approveError={approve.error}
+            typed={typed}
+            onTypedChange={setTyped}
           />
           {snapshot && (
             <ExecutePanel
@@ -134,6 +139,7 @@ function PackageSections({
               safeTxHash={safeTxHash}
               signatures={signatures}
               approvedBy={approvals.data}
+              review={{ pending: ctx.pending, banners: ctx.banners, typed }}
             />
           )}
           {snapshot?.nonce !== undefined &&
