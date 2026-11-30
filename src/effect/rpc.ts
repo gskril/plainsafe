@@ -168,24 +168,14 @@ const recentPins = new Map<number, { readonly at: number; readonly block: Promis
  * Pin the block for a view (SPEC §8.4): the latest block, sanity-checked. Racing or
  * load-balanced RPCs can answer from a dead or lagging upstream (block 0, or far behind what we
  * already saw); that answer is treated as an RPC error, so it's retried rather than read from.
- * Views that load together (a Safe and its balances) share one pin. `share: false` always asks
- * for a new block and leaves the shared pin alone, for a read that a destructive step depends on.
+ * Views that load together (a Safe and its balances) share one pin.
  */
-export const pinBlock = (
-  chainId: number,
-  client: PublicClient,
-  endpoint: string,
-  { share = true }: { readonly share?: boolean } = {},
-) =>
+export const pinBlock = (chainId: number, client: PublicClient, endpoint: string) =>
   rpcCall(endpoint, () => {
     const recent = recentPins.get(chainId)
-    if (share && recent && Date.now() - recent.at < PIN_SHARE_MS) return recent.block
+    if (recent && Date.now() - recent.at < PIN_SHARE_MS) return recent.block
     const block = (async () => {
-      // viem's getBlockNumber shares a pending request even with cacheTime 0 (withCache), so an
-      // unshared pin asks with a request of its own; it's still batched with the transport's
-      const n = share
-        ? await client.getBlockNumber({ cacheTime: 0 })
-        : BigInt(await client.request({ method: 'eth_blockNumber' }, { dedupe: false }))
+      const n = await client.getBlockNumber({ cacheTime: 0 })
       const seen = highestBlock.get(chainId) ?? 0n
       if (n === 0n || n + 100n < seen) {
         throw new Error(
@@ -195,12 +185,8 @@ export const pinBlock = (
       if (n > seen) highestBlock.set(chainId, n)
       return n
     })()
-    if (!share) return block
-    const pin = { at: Date.now(), block }
-    recentPins.set(chainId, pin)
+    recentPins.set(chainId, { at: Date.now(), block })
     // A failed pin is never shared: the retry asks again
-    block.catch(() => {
-      if (recentPins.get(chainId) === pin) recentPins.delete(chainId)
-    })
+    block.catch(() => recentPins.delete(chainId))
     return block
   })

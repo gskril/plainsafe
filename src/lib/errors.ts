@@ -9,7 +9,6 @@ export function describeError(error: unknown): string {
     host?: string
     endpoint?: string
     message?: string
-    reason?: string
     expected?: number
     actual?: number
     chainId?: number
@@ -27,12 +26,6 @@ export function describeError(error: unknown): string {
       return `This transaction would fail: ${e.message}`
     case 'InvalidRecord':
       return `Stored data is invalid and was not used: ${e.message}`
-    case 'OwnersUnavailable':
-      return `Couldn't confirm the Safe's current owners (${e.reason}), so nothing was saved. Try again.`
-    case 'SignerNotOwner':
-      return "You are no longer an owner of this Safe, so your signature wasn't saved."
-    case 'UnsavablePackage':
-      return `Couldn't save the transaction: ${e.message}`
     case 'TxServiceError':
       return `Safe Transaction Service: ${e.message}`
     case 'StorageError':

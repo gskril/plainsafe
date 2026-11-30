@@ -67,7 +67,6 @@ export const listPackages = (chainId: number, safe: Address) =>
  * already stored wins (its note, createdAt and source), like an existing signature does, so
  * pulling the same transaction again only adds signatures. With the Safe's current `owners`, a
  * merge over the signature cap drops non-owner signatures instead of failing (mergeSignatures).
- * Returns the record as written (`saved`, verified).
  */
 export const savePackage = (
   v: VerifiedPackage,
@@ -94,13 +93,10 @@ export const savePackage = (
       source: prev?.source ?? source,
       updatedAt: new Date().toISOString(),
     }
-    // Verified in memory before it's written, so the caller gets exactly what was stored without
-    // a second read that could fail after the write succeeded
-    const saved = yield* reverify(key, record)
     yield* storage.put('packages', key, StoredPackage, record)
     const before = new Set(prev?.package.signatures.map((s) => s.signer.toLowerCase()))
     const added = signatures.filter((s) => !before.has(s.signer.toLowerCase())).length
-    return { added, isNew: !prev, saved: saved.verified }
+    return { added, isNew: !prev }
   })
 
 export const setExecution = (

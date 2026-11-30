@@ -65,8 +65,8 @@ describe('stored packages (SPEC §3.9)', () => {
     const { run } = setup()
     const a = await verified(11155111, SAFE)
     const b = await verified(11155111, SAFE)
-    expect(await run(savePackage(a, 'tx-service'))).toMatchObject({ added: 1, isNew: true })
-    expect(await run(savePackage(b, 'imported'))).toMatchObject({ added: 1, isNew: false })
+    expect(await run(savePackage(a, 'tx-service'))).toEqual({ added: 1, isNew: true })
+    expect(await run(savePackage(b, 'imported'))).toEqual({ added: 1, isNew: false })
     const { packages } = await run(listPackages(11155111, SAFE))
     expect(packages[0]?.verified.signatures.map((s) => s.signer).sort()).toEqual(
       [a.signatures[0]?.signer, b.signatures[0]?.signer].sort(),
