@@ -111,6 +111,7 @@ function PackageSections({
         <div className="flex flex-col gap-4">
           <SignButton
             {...ctx}
+            nonce={tx.nonce}
             signers={signatures.map((s) => s.signer)}
             approvedBy={approvals.data}
             onSign={() =>

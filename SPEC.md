@@ -200,6 +200,7 @@ Every transaction is reviewed on the same screen, whether you built it or import
 - Uses `eth_signTypedData_v4` through wagmi, with the connected account.
 - **Before signing, switch or add the chain.** MetaMask rejects typed data whose `domain.chainId` differs from the active chain.
 - The signature is checked by recovering it before it's stored.
+- **A used nonce can't be signed:** when the transaction's nonce is below the Safe's onchain nonce, the review screen says so instead of offering Sign or Approve onchain (which would cost gas for nothing).
 - The package is updated and saved to the queue, and the **Share** panel opens.
 
 ### 3.6 Sharing
@@ -634,7 +635,7 @@ These are computed from the decoded transaction and **never from descriptor text
 | Changes owners, threshold, modules, guard or fallback handler | 🟠 Orange | A before → after view of owners and threshold |
 | Calldata that can't be decoded | 🟡 Yellow | "Unverified: raw calldata"; the button reads **Sign unverified transaction** |
 | Non-zero `gasPrice`, a `gasToken`, or a `refundReceiver` | 🟡 Yellow | Explains how gas refunds can drain funds |
-| `nonce ≠ onchainNonce` | ℹ️ Info | Explains that this will replace or wait behind other transactions |
+| `nonce ≠ onchainNonce` | ℹ️ Info | Explains that this will replace or wait behind other transactions. A nonce **below** the onchain nonce can never execute, so Sign and Approve onchain are not offered (§3.5) |
 | whatsabi: target has no code but calldata is present; selector not in bytecode | 🟡 Yellow | See §7.3 |
 | Unknown or unsupported singleton | 🔴 Red | Signing refused (§4.1) |
 | Universal Router: a command sends its output to an address other than this Safe (the Safe, `MSG_SENDER` and the router itself for a following command are fine) | 🔴 Red | "Swap output goes to another address" |
