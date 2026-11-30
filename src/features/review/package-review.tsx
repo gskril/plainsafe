@@ -93,7 +93,7 @@ function PackageSections({
   const snapshot = ctx.safe
   const approvals = useApprovals(chainId, snapshot, safeTxHash)
   const signAndSave = useSignAndSave(chainId, safe, tx)
-  const approve = useApproveHash()
+  const approve = useApproveHash(chainId, safe, safeTxHash)
   const connection = useConnection()
   // One typed confirmation for Sign, Approve onchain and an Execute that adds an approval (§3.8),
   // for this transaction and this account only: it clears when either changes.
@@ -118,6 +118,7 @@ function PackageSections({
         <div className="flex flex-col gap-4">
           <SignButton
             {...ctx}
+            nonce={tx.nonce}
             signers={signatures.map((s) => s.signer)}
             approvedBy={approvals.data}
             onSign={() =>
@@ -125,12 +126,8 @@ function PackageSections({
             }
             busy={signAndSave.isPending}
             error={signAndSave.error}
-            onApprove={
-              snapshot
-                ? () => approve.mutate({ chainId, safe: snapshot.address, safeTxHash })
-                : undefined
-            }
-            approveBusy={approve.isPending}
+            onApprove={snapshot ? () => approve.mutate() : undefined}
+            approveBusy={approve.busy}
             approveError={approve.error}
             typed={typed}
             onTypedChange={setTyped}

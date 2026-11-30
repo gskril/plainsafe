@@ -5,7 +5,7 @@
 import { netguard } from '@/netguard'
 import { type HistorySafe, historyKey } from '@/schemas/history'
 import type { Settings } from '@/schemas/settings'
-import type { FromWorker, ToWorker } from './protocol'
+import { CHANNEL, type Changed, type FromWorker, type ToWorker } from './protocol'
 import type { ScanProgress, ScanTarget } from './scanner'
 import { historyTargetOf } from './store'
 
@@ -18,6 +18,8 @@ export interface HistoryState {
   /** Rebuild or Turn off is deleting the stored scan: no scan starts until it's done. */
   readonly resetting?: boolean
   readonly error?: string
+  /** Counts resets and turn-offs made in other tabs: what's stored changed under us. */
+  readonly changedElsewhere?: number
 }
 
 const workers = new Map<string, Worker>()
@@ -35,6 +37,11 @@ function replace(key: string, state: HistoryState | undefined) {
 }
 const set = (key: string, patch: Partial<HistoryState>) =>
   replace(key, { ...(states.get(key) ?? { running: false, elsewhere: false }), ...patch })
+
+const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(CHANNEL)
+if (channel)
+  channel.onmessage = ({ data: { key } }: MessageEvent<Changed>) =>
+    set(key, { changedElsewhere: (states.get(key)?.changedElsewhere ?? 0) + 1 })
 
 export const historyStore = {
   subscribe(listener: () => void) {
@@ -80,6 +87,18 @@ export function startHistory(target: ScanTarget) {
         break
     }
   }
+  // A worker that fails to load or throws outside its handler never posts 'error': without this
+  // the Safe would count as scanning until the page reloads
+  const crashed = (what: string) => {
+    if (workers.get(key) !== worker) return
+    stop(key)
+    set(key, { error: `The history scan stopped unexpectedly (${what}).` })
+  }
+  worker.onerror = (ev) => {
+    ev.preventDefault()
+    crashed(ev.message || 'the worker failed')
+  }
+  worker.onmessageerror = () => crashed('an unreadable message')
   workers.set(key, worker)
   // A fresh run: keep the last progress, drop any old error
   const progress = states.get(key)?.progress
@@ -110,6 +129,7 @@ export async function whileResetting(chainId: number, safe: string, reset: () =>
   try {
     await reset()
   } finally {
+    channel?.postMessage({ key } satisfies Changed)
     const left = (resetting.get(key) ?? 1) - 1
     if (left > 0) resetting.set(key, left)
     else {

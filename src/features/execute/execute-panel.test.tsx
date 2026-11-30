@@ -18,7 +18,7 @@ const mutate = vi.hoisted(() => vi.fn())
 vi.mock('wagmi', () => ({ useConnection: () => ({ address: wallet.address }) }))
 vi.mock('@/queries/settings', () => ({ useChain: () => undefined }))
 vi.mock('./use-execute', () => ({
-  useExecute: () => ({ step: 'idle', isPending: false, error: null, mutate }),
+  useExecute: () => ({ state: { kind: 'idle' }, isPending: false, error: null, mutate }),
 }))
 
 const chainId = 1

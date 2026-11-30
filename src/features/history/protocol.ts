@@ -17,3 +17,10 @@ export type FromWorker =
   | { readonly type: 'progress'; readonly progress: ScanProgress }
   | { readonly type: 'done' }
   | { readonly type: 'error'; readonly message: string }
+
+/** Tells other tabs a Safe's stored history was reset or turned off, so they re-read it. */
+export interface Changed {
+  readonly key: string
+}
+
+export const CHANNEL = 'plainsafe:history'

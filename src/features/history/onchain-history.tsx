@@ -105,7 +105,12 @@ export function OnchainHistory({
   }
 
   const progress = state?.progress
-  const status = state?.running ? 'scanning' : (progress?.status ?? 'scanning')
+  // Scanning only while something scans: this tab's worker (scanning or following another tab's)
+  // or a reset about to start one. Otherwise a run that didn't finish has stopped (its worker
+  // failed, say), and Refresh continues it.
+  const active = state?.running || state?.resetting || resetHistory.isPending
+  const ended = progress && progress.status !== 'scanning' && progress.status !== 'following'
+  const status = active ? 'scanning' : ended ? progress.status : 'stopped'
   const nonce = progress?.onchainNonce ?? snapshot?.nonce
   // The worker's count is current as soon as a chunk commits; the list catches up a moment later
   const executions = progress?.executions ?? later.size
@@ -153,6 +158,8 @@ export function OnchainHistory({
             'Another Plain Safe tab is scanning this Safe.'
           ) : status === 'scanning' ? (
             `Scanning back… block ${progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'} · ${executions}${of} transactions found.`
+          ) : status === 'stopped' ? (
+            `Scan stopped at block ${progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'} · ${executions}${of} transactions found. Refresh to continue it.`
           ) : status === 'complete' ? (
             <>
               <Check className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />

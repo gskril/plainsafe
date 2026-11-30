@@ -24,7 +24,7 @@ const wallet = vi.hoisted(() => ({ address: undefined as string | undefined }))
 vi.mock('wagmi', () => ({ useConnection: () => ({ address: wallet.address }) }))
 vi.mock('@/queries/settings', () => ({ useChain: () => undefined }))
 vi.mock('@/features/execute/use-execute', () => ({
-  useExecute: () => ({ step: 'idle', isPending: false, error: null, mutate: vi.fn() }),
+  useExecute: () => ({ state: { kind: 'idle' }, isPending: false, error: null, mutate: vi.fn() }),
 }))
 
 const chainId = 1
@@ -107,6 +107,7 @@ function controls(args: {
       banners={banners}
       pending={false}
       simulationFailed={false}
+      nonce={args.tx.nonce}
       signers={args.signatures.map((s) => s.signer)}
       onSign={() => {}}
       busy={false}

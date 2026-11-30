@@ -47,10 +47,11 @@ export function useStoredHistory(chainId: number, safe: Address) {
   // Re-read when a scan starts or ends, or its outcome changes
   const status = state?.progress?.status
   const running = state?.running
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the scan's state changes
+  const changedElsewhere = state?.changedElsewhere
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the scan's state changes, or another tab resets or turns off this history
   useEffect(() => {
     void invalidateHistory(queryClient, chainId, safe)
-  }, [status, running, queryClient, chainId, safe])
+  }, [status, running, changedElsewhere, queryClient, chainId, safe])
   return { record, stored, state }
 }
 
@@ -63,7 +64,18 @@ export const historySafesQuery = {
   queryFn: () => run(listHistorySafes),
 }
 
-export const useHistorySafes = () => useQuery(historySafesQuery)
+/** Re-read when another tab resets or turns off any Safe's history (Settings lists them all). */
+export function useHistorySafes() {
+  const queryClient = useQueryClient()
+  const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
+  let changedElsewhere = 0
+  for (const s of all.values()) changedElsewhere += s.changedElsewhere ?? 0
+  useEffect(() => {
+    if (changedElsewhere > 0)
+      void queryClient.invalidateQueries({ queryKey: historySafesQuery.queryKey })
+  }, [changedElsewhere, queryClient])
+  return useQuery(historySafesQuery)
+}
 
 /**
  * Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. Turning

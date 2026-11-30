@@ -200,6 +200,7 @@ Every transaction is reviewed on the same screen, whether you built it or import
 - Uses `eth_signTypedData_v4` through wagmi, with the connected account.
 - **Before signing, switch or add the chain.** MetaMask rejects typed data whose `domain.chainId` differs from the active chain.
 - The signature is checked by recovering it before it's stored.
+- **A used nonce can't be signed:** when the transaction's nonce is below the Safe's onchain nonce, the review screen says so instead of offering Sign or Approve onchain (which would cost gas for nothing).
 - The package is updated and saved to the queue, and the **Share** panel opens.
 
 ### 3.6 Sharing
@@ -241,6 +242,13 @@ Every transaction is reviewed on the same screen, whether you built it or import
   - So the translator decodes both: a `GS013` string, or the inner call's error (`Error(string)`, `Panic`, or a custom error decoded with the target's ABI when known).
 - The explorer link comes from the chain config. It is **only a link; the app never fetches it**.
 - After the transaction is sent, the app waits for the receipt, parses `ExecutionSuccess` or `ExecutionFailure`, marks the package **executed** or **failed** with the transaction hash, and records it in local history.
+- **A sent transaction isn't forgotten while the app is open** (`features/execute/flow.ts`). The steps are idle → estimating → wallet → pending → done, held in memory per package rather than in the screen, so leaving the review screen and coming back shows the same step and never a fresh **Execute** button.
+  - If the receipt can't be read (the RPC fails or the wait times out) or the result can't be stored, the package is **unconfirmed**: the screen shows the hash and **Check again**, which waits for that same transaction instead of sending another.
+  - **Send again** is offered beside it, with a warning, for a transaction the wallet dropped. Every transaction sent stays watched until its receipt is read: whichever executes is the one recorded, and one that's mined without executing isn't asked for again.
+  - The recorded hash is the receipt's, so a transaction the wallet sped up is recorded under the hash that was mined.
+  - A run is busy from its first moment, before the wallet has switched chains, so a second click can't send a second transaction.
+  - When every transaction sent is mined and none executed it (a revert, or a receipt without this execution), that's final: the package goes back to idle.
+  - This doesn't survive a reload. After one, a package whose execution wasn't recorded shows as "Nonce used" once the Safe's nonce moves (§3.9).
 
 ### 3.9 Queue and local history
 
@@ -354,6 +362,7 @@ Agreed 2026-09-26. `#/add/new`, a tab on the Add a Safe screen.
    - These checks run again right before sending, from the connected account, with a gas estimate.
 4. **Sending:** the wallet sends one transaction to the factory (switching chains first if needed). The receipt's `ProxyCreation` event, from the factory, must name the predicted address.
 5. **Afterwards:** the new Safe is loaded and checked like any added Safe (§3.2, §4.2), retrying for a few seconds while the RPC catches up with the receipt. Only a **verified** Safe is saved to My Safes (with its name in the address book, if given), and the app opens its overview.
+6. **If a step after sending fails** (the receipt can't be read, or the new Safe can't be loaded or saved), the creation is **unconfirmed** and the button becomes **Check again**, which picks up from there. Whether the Safe exists is decided by code at the predicted address, not by one transaction's receipt, so it stays right if the wallet replaced the transaction. **Send again** is offered for a dropped transaction; the pre-send checks refuse it once the address is taken. A revert, or a receipt that didn't create the predicted address while nothing is there, goes back to the start. The form is locked while a creation is under way.
 
 The proxy creation code for each factory is bundled (read from Mainnet by the gen script, §4.2), so the address needs no request. Unit tests predict the addresses of two real Mainnet Safes (one `Safe`, one `SafeL2`) from their creation calls. `test/integration/create-safe-mainnet.test.ts` creates one through `eth_simulateV1` and reads back its owners, threshold and nonce. Checked 2026-09-26 in the browser: a 2-of-3 Safe on a Sepolia fork (verified `Safe` v1.4.1) and on a Base fork (verified `SafeL2` v1.4.1), and a chain without Safe's contracts, which stops at review.
 
@@ -629,7 +638,7 @@ These are computed from the decoded transaction and **never from descriptor text
 | Changes owners, threshold, modules, guard or fallback handler | 🟠 Orange | A before → after view of owners and threshold |
 | Calldata that can't be decoded | 🟡 Yellow | "Unverified: raw calldata"; the button reads **Sign unverified transaction** |
 | Non-zero `gasPrice`, a `gasToken`, or a `refundReceiver` | 🟡 Yellow | Explains how gas refunds can drain funds |
-| `nonce ≠ onchainNonce` | ℹ️ Info | Explains that this will replace or wait behind other transactions |
+| `nonce ≠ onchainNonce` | ℹ️ Info | Explains that this will replace or wait behind other transactions. A nonce **below** the onchain nonce can never execute, so Sign and Approve onchain are not offered (§3.5) |
 | whatsabi: target has no code but calldata is present; selector not in bytecode | 🟡 Yellow | See §7.3 |
 | Unknown or unsupported singleton | 🔴 Red | Signing refused (§4.1) |
 | Universal Router: a command sends its output to an address other than this Safe (the Safe, `MSG_SENDER` and the router itself for a following command are fine) | 🔴 Red | "Swap output goes to another address" |
@@ -1093,7 +1102,8 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
 - **Only while on:** the worker checks the Safe's `history_safes` record whenever it gets the lock, before fetching anything (the indexer's `shouldRun`, so also when a follower takes over), and at most once a second while scanning. With the record gone (Turn off in any tab), it stops at the next chunk, and Turn off's `reset()`, waiting on the lock, then deletes the data. If that tab closes first, the leftover scan is deleted when history is next turned on.
 - **netguard inside the worker:** a worker has its own `fetch`, so the worker imports `netguard` first, receives the allowlist from the main thread when it starts, and forwards every log entry to the main thread's network log. The viem client it gives the indexer uses netguard's `fetchFn`. **Without this, the worker would bypass the network rule.**
 - **Settings changes:** a new RPC or chain configuration makes the main thread terminate and restart the worker. Terminating it frees its lock at once.
-- **Rebuild** stops this tab's worker, calls the indexer's `reset()` (which waits for a scan running in another tab to finish), and starts again. **Turn off** stops the worker, deletes the Safe's `history_safes` record (the view shows off at once), then calls `reset()`; a scan in another tab stops at its next chunk, so the wait is short. The reset checks, holding the lock, that history is still off, so a Turn on from another tab meanwhile keeps its scan. Rebuild restarts with the settings current when its reset ends. Turning on a Safe that another tab has already turned on joins its scan instead of resetting it. While either runs, no scan starts in that tab (Refresh, Rebuild and Turn on are disabled), and a failure to delete is shown.
+- **Rebuild** stops this tab's worker, calls the indexer's `reset()` (which waits for a scan running in another tab to finish), and starts again. **Turn off** stops the worker, deletes the Safe's `history_safes` record (the view shows off at once), then calls `reset()`; a scan in another tab stops at its next chunk, so the wait is short. The reset checks, holding the lock, that history is still off, so a Turn on from another tab meanwhile keeps its scan. Rebuild restarts with the settings current when its reset ends. Turning on a Safe that another tab has already turned on joins its scan instead of resetting it. While either runs, no scan starts in that tab (Refresh, Rebuild and Turn on are disabled), and a failure to delete is shown. When it's done, the other tabs are told over a `BroadcastChannel` and re-read what's stored, so a tab that wasn't scanning stops showing the old history.
+- **A scan that isn't running anywhere is shown as stopped**, not as scanning: a history with no worker running in this tab whose last run didn't finish (the worker failed, for example, which the main thread also catches through the worker's `error` event). Refresh continues it.
 - **When it runs:** once the user turns history on for a Safe, the backfill runs until it finishes while the app is open in any tab (in the background is fine). After that, updates happen only when the History view opens or on a manual refresh. There is no background polling.
 - **Why not the alternatives:**
   - **A SharedWorker** has patchy support (notably Chrome for Android).
