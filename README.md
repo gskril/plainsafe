@@ -60,6 +60,7 @@ ETHGlobal requires disclosure of AI tools. This project is built with **Claude C
   - the review screen: safety rules, ABI decoding, whatsabi checks and the three hashes
   - the package format and codec, signing, sharing (link, code, file) and import with verification and merge
   - execution: gas estimation, sending, receipts and plain-language Safe errors
+  - an audit of the app's implicit state machines (execution, Safe creation, the history scan across tabs), making each explicit and closing the states they missed
   - token lists, My tokens, balances and onchain display prices
   - ENS names in addresses, inputs and the connected wallet, with CCIP-read behind its toggle
   - the queue and local history

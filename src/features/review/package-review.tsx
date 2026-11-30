@@ -92,7 +92,7 @@ function PackageSections({
   const snapshot = ctx.safe
   const approvals = useApprovals(chainId, snapshot, safeTxHash)
   const signAndSave = useSignAndSave(chainId, safe, tx)
-  const approve = useApproveHash()
+  const approve = useApproveHash(chainId, safe, safeTxHash)
   return (
     <>
       {execution && <ExecutionState chainId={chainId} execution={execution} />}
@@ -118,12 +118,8 @@ function PackageSections({
             }
             busy={signAndSave.isPending}
             error={signAndSave.error}
-            onApprove={
-              snapshot
-                ? () => approve.mutate({ chainId, safe: snapshot.address, safeTxHash })
-                : undefined
-            }
-            approveBusy={approve.isPending}
+            onApprove={snapshot ? () => approve.mutate() : undefined}
+            approveBusy={approve.busy}
             approveError={approve.error}
           />
           {snapshot && (

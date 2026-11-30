@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { type Address, encodeFunctionData, type Hex } from 'viem'
 import { useSendTransaction } from 'wagmi'
 import { run } from '@/effect/run'
@@ -56,30 +62,37 @@ export function useQueueApprovals(safe: SafeSnapshot | undefined, safeTxHashes: 
   })
 }
 
-/** An owner records their approval onchain: a transaction from their wallet to the Safe. */
-export function useApproveHash() {
+/**
+ * An owner records their approval onchain: a transaction from their wallet to the Safe. `busy`
+ * counts every approval of this safeTxHash still under way, including one started before the
+ * review screen was left and reopened, so it can't be sent twice by accident.
+ */
+export function useApproveHash(chainId: number, safe: Address, safeTxHash: Hex) {
   const accountOn = useAccountOn()
   const send = useSendTransaction()
   const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (args: { chainId: number; safe: Address; safeTxHash: Hex }) => {
-      await accountOn(args.chainId)
+  const mutationKey = ['approve-hash', chainId, safe.toLowerCase(), safeTxHash.toLowerCase()]
+  const busy = useIsMutating({ mutationKey }) > 0
+  const mutation = useMutation({
+    mutationKey,
+    mutationFn: async () => {
+      await accountOn(chainId)
       const hash = await send.mutateAsync({
-        to: args.safe,
+        to: safe,
         data: encodeFunctionData({
           abi: approveHashAbi,
           functionName: 'approveHash',
-          args: [args.safeTxHash],
+          args: [safeTxHash],
         }),
-        chainId: args.chainId,
+        chainId,
       })
-      const receipt = await run(waitForReceipt(args.chainId, hash))
+      const receipt = await run(waitForReceipt(chainId, hash))
       if (receipt.status === 'reverted')
         throw new Error(`The approval transaction ${hash} reverted.`)
       return hash
     },
     // Re-read the Safe at a new block, and the approvals with it
-    onSuccess: (_, args) =>
-      queryClient.invalidateQueries({ queryKey: keys.safe(args.chainId, args.safe) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.safe(chainId, safe) }),
   })
+  return { ...mutation, busy }
 }
