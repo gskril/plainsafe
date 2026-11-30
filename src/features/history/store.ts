@@ -1,5 +1,4 @@
-// Which Safes have onchain history on (SPEC §11). The scan itself is stored by
-// reverse-evm-indexer, in its own IndexedDB database.
+// Which Safes have onchain history on (SPEC §11); the scans live in reverse-evm-indexer's DB.
 import { Effect, Option } from 'effect'
 import type { Address } from 'viem'
 import { deployments } from '@/core/deployments'
@@ -25,7 +24,7 @@ export const getHistorySafe = (chainId: number, safe: Address) =>
     s.get('history_safes', historyKey(chainId, safe), HistorySafe),
   ).pipe(
     Effect.map(Option.getOrUndefined),
-    // An unreadable record reads as off: turning history on again rewrites it
+    // Unreadable reads as off: turning it on rewrites it
     Effect.orElseSucceed(() => undefined),
   )
 

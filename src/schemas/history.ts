@@ -1,5 +1,4 @@
-// Onchain history in IndexedDB (SPEC §11, §9.5): a rebuildable cache, left out of Back up.
-// The scan itself is stored by reverse-evm-indexer, in its own database.
+// Onchain history (SPEC §11, §9.5): a rebuildable cache, left out of Back up.
 import { Schema } from 'effect'
 import { Address, ChainId, type Hex } from './common'
 
@@ -33,9 +32,7 @@ export interface HistoryEvent extends SafeEventValue {
 export const HistorySafe = Schema.Struct({
   chainId: ChainId,
   safe: Address,
-  /** The Safe's version when history was turned on: which event layout is tried first. */
   version: Schema.String.pipe(Schema.maxLength(16)),
-  /** The singleton's deploy block: the scan's lower bound. */
   floor: Schema.optional(BlockNumber),
 })
 export type HistorySafe = typeof HistorySafe.Type

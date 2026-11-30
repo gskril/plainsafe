@@ -27,10 +27,7 @@ function useHistoryState(chainId: number, safe: Address) {
   return all.get(historyKey(chainId, safe))
 }
 
-/**
- * The Safe's history record and its stored scan. While a worker runs (or after it finishes),
- * `state.progress` carries the newer view, including the unsaved tip window.
- */
+/** `state.progress`, once a worker has run, is newer than `stored`. */
 export function useStoredHistory(chainId: number, safe: Address) {
   const queryClient = useQueryClient()
   const state = useHistoryState(chainId, safe)
@@ -44,7 +41,6 @@ export function useStoredHistory(chainId: number, safe: Address) {
     queryFn: () => readHistory(target as HistoryTarget),
     enabled: !!target,
   })
-  // Re-read when a scan starts or ends, or its outcome changes
   const status = state?.progress?.status
   const running = state?.running
   const changedElsewhere = state?.changedElsewhere
@@ -58,13 +54,11 @@ export function useStoredHistory(chainId: number, safe: Address) {
 const invalidateHistory = (queryClient: QueryClient, chainId: number, safe: Address) =>
   queryClient.invalidateQueries({ queryKey: keys.history(chainId, safe) })
 
-/** Every Safe with history on. */
 export const historySafesQuery = {
   queryKey: keys.historySafes(),
   queryFn: () => run(listHistorySafes),
 }
 
-/** Re-read when another tab resets or turns off any Safe's history (Settings lists them all). */
 export function useHistorySafes() {
   const queryClient = useQueryClient()
   const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
@@ -77,10 +71,7 @@ export function useHistorySafes() {
   return useQuery(historySafesQuery)
 }
 
-/**
- * Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. Turning
- * on a Safe another tab has already turned on just joins its scan.
- */
+/** Turn on (joins another tab's scan if it's already on), or Rebuild. */
 export function useResetHistory(chainId: number, safe: Address) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -94,7 +85,7 @@ export function useResetHistory(chainId: number, safe: Address) {
       rebuild: boolean
     }) => {
       const target: HistoryTarget = { chainId, safe, version, floor }
-      // The settings when the reset ends, not when it began: the RPC may change while it waits
+      // Settings as of the end: the RPC may change while reset() waits
       const start = async () => {
         const fresh = await run(getHistorySafe(chainId, safe))
         const settings = queryClient.getQueryData<Settings>(keys.settings())
@@ -106,31 +97,26 @@ export function useResetHistory(chainId: number, safe: Address) {
         return start()
       }
       await whileResetting(chainId, safe, async () => {
-        // The record first, so the view shows history on while reset() waits for a scan
-        // running in another tab
+        // Record first, so the view shows on while reset() waits for another tab
         await run(putHistorySafe(target))
         await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
         await historyIndexer(target).reset()
       })
       await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
-      // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
       await start()
     },
   })
 }
 
-/** Stop a Safe's scan and delete what it stored (a rebuildable cache, SPEC §11). */
 export function useTurnOffHistory() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (h: HistorySafe) =>
       whileResetting(h.chainId, h.safe, async () => {
-        // Off at once: no worker starts or keeps scanning without the record (history.worker.ts)
+        // Without the record no worker starts, and running ones stop
         await run(removeHistorySafe(h.chainId, h.safe))
         await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
-        // Waits for a scan in another tab; that worker stops at its next chunk once it sees
-        // the record gone. Deletes only if history is still off by then: another tab may have
-        // turned it back on and scanned meanwhile.
+        // Only if still off once the lock frees: another tab may have turned it back on
         await historyIndexer(historyTargetOf(h)).reset({
           when: async () => !(await run(getHistorySafe(h.chainId, h.safe))),
         })

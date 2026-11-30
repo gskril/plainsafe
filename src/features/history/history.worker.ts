@@ -1,9 +1,5 @@
-// The history worker (SPEC §11): scans one Safe's logs off the main thread, so it keeps going in
-// background tabs. If another tab is already scanning this Safe, the library makes this run a
-// follower: it relays that scan's progress and takes over if that tab goes away. It scans only
-// while the Safe's history is on: checked whenever it gets the lock and while it scans, so Turn
-// off in any tab stops it at the next chunk. Turn off's own reset() then deletes the data.
-// netguard must be the first import: this worker has its own fetch (SPEC §8.1). Keep it first.
+// Scans one Safe off the main thread (SPEC §11), only while its history is on, so Turn off in any
+// tab stops it within a chunk. netguard must be the first import: own fetch (SPEC §8.1).
 import './worker-netguard'
 
 import { Effect } from 'effect'
@@ -15,11 +11,8 @@ import { scanHistory } from './scanner'
 import { getHistorySafe } from './store'
 import { netguard, post } from './worker-netguard'
 
-/** Checked at most this often while scanning. */
-const CHECK_MS = 1000
-
 async function start({ target }: ToWorker) {
-  // The worker can't share the app's ManagedRuntime (SPEC §9.2)
+  // No shared ManagedRuntime in a worker (SPEC §9.2)
   const isOn = () =>
     Effect.runPromise(
       getHistorySafe(target.chainId, target.safe).pipe(Effect.provide(StorageLive)),
@@ -27,7 +20,7 @@ async function start({ target }: ToWorker) {
   const stop = new AbortController()
   let checked = 0
   const check = () => {
-    if (Date.now() - checked < CHECK_MS) return
+    if (Date.now() - checked < 1000) return
     checked = Date.now()
     void isOn().then((on) => on || stop.abort())
   }
@@ -44,7 +37,6 @@ async function start({ target }: ToWorker) {
     signal: stop.signal,
     shouldRun: isOn,
     onProgress: (p) => {
-      // This worker is scanning (not following): as the leader, or after taking over
       if (p.status === 'scanning') check()
       post({ type: 'progress', progress: p })
     },
