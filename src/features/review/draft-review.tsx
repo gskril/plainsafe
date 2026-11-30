@@ -3,11 +3,11 @@ import { Share2 } from 'lucide-react'
 import { Link, Redirect, useLocation } from 'wouter'
 import { NotFound } from '@/components/layout/not-found'
 import { Button } from '@/components/ui/button'
+import { makePackage } from '@/core/package'
 import { signingRefused } from '@/core/safety-rules'
 import { clearDraft, type Draft, getDraft } from '@/features/builder/draft'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { useSafeParams } from '@/features/safes/use-safe-params'
-import { draftSaveInput } from './draft-save'
 import { ReviewScreen } from './review-screen'
 import { SignButton } from './sign-actions'
 import { useSignAndSave } from './use-sign-and-save'
@@ -28,10 +28,18 @@ function DraftReviewFor({ draft }: { draft: Draft }) {
 
   /** Save the draft as a package, signed or not, and open it. */
   const saveDraft = (safe: SafeSnapshot | undefined, withSignature: boolean) => {
-    const input = draftSaveInput(draft, safe, withSignature)
-    if (!input) return
+    if (safe?.authenticity.status !== 'verified') return
+    const pkg = makePackage({
+      chainId: draft.chainId,
+      safe: draft.safe,
+      safeVersion: safe.authenticity.version,
+      tx: draft.tx,
+    })
     // Only while this screen is open; the draft is cleared by the mutation either way
-    signAndSave.mutate(input, { onSuccess: (v) => navigate(`${base}/tx/${v.hashes.safeTx}`) })
+    signAndSave.mutate(
+      { pkg, withSignature },
+      { onSuccess: (v) => navigate(`${base}/tx/${v.hashes.safeTx}`) },
+    )
   }
 
   return (

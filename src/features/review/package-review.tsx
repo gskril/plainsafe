@@ -113,9 +113,7 @@ function PackageSections({
             {...ctx}
             signers={signatures.map((s) => s.signer)}
             approvedBy={approvals.data}
-            onSign={() =>
-              signAndSave.mutate({ pkg, withSignature: true, owners: snapshot?.owners })
-            }
+            onSign={() => signAndSave.mutate({ pkg, withSignature: true })}
             busy={signAndSave.isPending}
             error={signAndSave.error}
             onApprove={
