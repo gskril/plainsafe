@@ -142,12 +142,12 @@ const setup = () => ({ storage: memoryStorage() })
 
 const target: HistoryTarget = { chainId: 1, safe: SAFE, version: '1.4.1', floor: 500n }
 const ignore = () => {}
-// No cross-test locking: each test has its own storage
+// Each test has its own storage, so its own lock
 const scan = (
   client: ReturnType<typeof fakeChain>['client'],
   storage: ReturnType<typeof memoryStorage>,
   more: Partial<Parameters<typeof scanHistory>[0]> = {},
-) => scanHistory({ client, target, storage, onProgress: ignore, locks: null, ...more })
+) => scanHistory({ client, target, storage, onProgress: ignore, ...more })
 const names = (events: readonly { blockNumber: string; name: string }[]) =>
   events.map((e) => `${e.blockNumber}:${e.name}`)
 

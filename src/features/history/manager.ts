@@ -21,7 +21,8 @@ export interface HistoryState {
 }
 
 const workers = new Map<string, Worker>()
-const resetting = new Set<string>()
+/** Rebuilds and Turn offs in progress per Safe: they can overlap. */
+const resetting = new Map<string, number>()
 let states: ReadonlyMap<string, HistoryState> = new Map()
 const listeners = new Set<() => void>()
 
@@ -104,13 +105,17 @@ export async function whileResetting(chainId: number, safe: string, reset: () =>
   const key = historyKey(chainId, safe)
   // Terminating this tab's worker frees its lock, so the indexer's reset() needn't wait for it
   stop(key)
-  resetting.add(key)
+  resetting.set(key, (resetting.get(key) ?? 0) + 1)
   replace(key, { running: false, elsewhere: false, resetting: true })
   try {
     await reset()
   } finally {
-    resetting.delete(key)
-    replace(key, undefined)
+    const left = (resetting.get(key) ?? 1) - 1
+    if (left > 0) resetting.set(key, left)
+    else {
+      resetting.delete(key)
+      replace(key, undefined)
+    }
   }
 }
 

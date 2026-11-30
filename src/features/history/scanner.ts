@@ -53,10 +53,7 @@ type ScanStorage = ReturnType<typeof memoryStorage>
 /** The library database the scans live in: a rebuildable cache, left out of Back up (SPEC §9.5). */
 const DB_NAME = 'plainsafe-history'
 
-export function historyIndexer(
-  target: HistoryTarget,
-  opts: { storage?: ScanStorage; locks?: LockManager | null } = {},
-) {
+export function historyIndexer(target: HistoryTarget, opts: { storage?: ScanStorage } = {}) {
   return createReverseIndexer({
     id: `plainsafe:history:${target.chainId}:${target.safe.toLowerCase()}`,
     version: HISTORY_FORMAT,
@@ -152,15 +149,16 @@ export async function scanHistory(args: {
   storage?: ScanStorage
   onProgress: (p: ScanProgress) => void
   signal?: AbortSignal
-  locks?: LockManager | null
+  /** Asked before scanning, whenever this run gets the lock: false ends it (`scanning`). */
+  shouldRun?: () => Promise<boolean>
 }): Promise<ScanProgress> {
-  const { client, target, storage, locks } = args
+  const { client, target, storage, shouldRun } = args
   const result = await historyIndexer(target, {
     ...(storage ? { storage } : {}),
-    ...(locks !== undefined ? { locks } : {}),
   }).run({
     client,
     ...(args.signal ? { signal: args.signal } : {}),
+    ...(shouldRun ? { shouldRun } : {}),
     onProgress: (s) =>
       args.onProgress(
         toProgress(s, s.status === 'following' ? 'following' : 'scanning', target.floor),

@@ -91,7 +91,11 @@ export function OnchainHistory({
           <span className="font-mono text-xs">{rpcHost}</span>). It runs in the background while
           Plain Safe is open, resumes where it stopped, and is stored only in this browser.
         </p>
-        <Button className="self-start" disabled={a?.status !== 'verified'} onClick={reset}>
+        <Button
+          className="self-start"
+          disabled={a?.status !== 'verified' || state?.resetting}
+          onClick={reset}
+        >
           Turn on onchain history
         </Button>
         {actionError && <p className="text-destructive">{describeError(actionError)}</p>}
@@ -124,6 +128,7 @@ export function OnchainHistory({
           <TooltipButton
             variant="ghost"
             size="sm"
+            disabled={state?.resetting}
             onClick={reset}
             tip="Delete this Safe's stored history and scan again from its creation. Use it if the history looks wrong, for example after changing RPC."
           >
