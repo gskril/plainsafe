@@ -34,7 +34,18 @@ interface Analysis {
 const combineInspections = (results: readonly UseQueryResult<ContractInspection>[]) => ({
   pending: results.some((r) => r.isPending),
   data: results.flatMap((r) => (r.data ? [r.data] : [])),
+  /** By position, like the queries: why each target couldn't be inspected, if it couldn't. */
+  errors: results.map((r) => r.error ?? undefined),
+  retry: () => {
+    for (const r of results) if (r.isError) void r.refetch()
+  },
 })
+
+/** A batch call's target that couldn't be inspected, so that call couldn't be checked. */
+export interface InspectionFailure {
+  readonly address: Address
+  readonly error: Error
+}
 
 const standardAbis = knownAbis.map((k) => ({ source: standardLabel(k.name), abi: k.abi }))
 const safeAbi = [{ source: 'Safe', abi: safeManagementAbi }]
@@ -69,10 +80,27 @@ export function useDecodedCall(chainId: number, safeAddress: Address, tx: SafeTx
     const calls = decodeMultiSend(tx.data) ?? []
     return [...new Map(calls.map((c) => [c.to.toLowerCase(), c.to])).values()]
   }, [tx])
-  const { pending: innerPending, data: innerData } = useQueries({
+  const {
+    pending: innerPending,
+    data: innerData,
+    errors: innerErrors,
+    retry: retryInner,
+  } = useQueries({
     queries: batchTargets.map((a) => inspectQuery(chainId, a)),
     combine: combineInspections,
   })
+  // A call whose target couldn't be inspected can't be checked (no "no code" or "not in the
+  // bytecode" warnings, no selector filter), so the batch isn't decoded until it can be: the
+  // review waits and says which target failed, as it does for the transaction's own target
+  const innerFailures = useMemo(
+    () =>
+      batchTargets.flatMap((address, i): InspectionFailure[] => {
+        const error = innerErrors[i]
+        return error ? [{ address, error }] : []
+      }),
+    [batchTargets, innerErrors],
+  )
+  const innerFailed = innerFailures.length > 0
 
   const decoded = useMemo((): Decoded | undefined => {
     if (!inspection.data) return undefined
@@ -84,7 +112,7 @@ export function useDecodedCall(chainId: number, safeAddress: Address, tx: SafeTx
     if (sourcifyWanted && sourcify.status === 'pending') return undefined
     const multiSend = tx.operation === 1 ? multiSendOf(i) : undefined
     if (multiSend) {
-      if (innerPending) return undefined
+      if (innerPending || innerFailed) return undefined
       const inner = new Map(innerData.map((x) => [x.address.toLowerCase(), x]))
       const batch = decodeBatch(tx.data, `${multiSend.contractName} v${multiSend.version}`, (c) =>
         decodeOffline(chainId, safeAddress, c, {
@@ -126,6 +154,7 @@ export function useDecodedCall(chainId: number, safeAddress: Address, tx: SafeTx
     toSafe,
     safeAddress,
     innerPending,
+    innerFailed,
     innerData,
     chainId,
   ])
@@ -141,6 +170,13 @@ export function useDecodedCall(chainId: number, safeAddress: Address, tx: SafeTx
     inspection,
     /** whatsabi facts about each batch call's target. */
     innerInspections: innerData,
+    /** Batch call targets that couldn't be inspected; the batch isn't decoded while any remain. */
+    innerFailures,
+    /** Inspect again whatever failed: the transaction's own target and any batch call's. */
+    retryInspection: () => {
+      if (inspection.isError) void inspection.refetch()
+      retryInner()
+    },
     decoded,
     guess,
     remoteErrors: [sourcify.error, signatures.error].filter((e): e is Error => !!e),
@@ -175,6 +211,8 @@ export function useTxAnalysis(chainId: number, safeAddress: Address, tx: SafeTx)
   return {
     safe,
     inspection,
+    innerFailures: call.innerFailures,
+    retryInspection: call.retryInspection,
     analysis: guess ? { ...analysis, guess } : analysis,
     remoteErrors: call.remoteErrors,
   }
