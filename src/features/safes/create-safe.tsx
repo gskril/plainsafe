@@ -27,6 +27,7 @@ import {
   creationKey,
   creations,
   isCreating,
+  locksForm,
   useCreateSafe,
 } from './use-create-safe'
 
@@ -80,8 +81,9 @@ export function CreateSafe() {
     }
   const setOwner = (id: number, patch: Partial<OwnerInput>) =>
     setOwners((list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)))
-  // While a creation is under way the form is locked: its review must stay the one being sent
-  const busy = isCreating(useKeyed(creations, plan ? creationKey(plan) : ''))
+  // While a creation is under way, or sent and not yet confirmed, the form is locked: its review
+  // must stay the one being sent
+  const busy = locksForm(useKeyed(creations, plan ? creationKey(plan) : ''))
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">
@@ -281,7 +283,9 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
         {(state.step === 'pending' || state.step === 'unconfirmed') && (
           <p className="break-all">
             {state.step === 'pending' ? 'Waiting for' : 'Sent as'} {state.txHash}
-            {state.step === 'pending' ? '…' : '. Check again to finish adding the Safe.'}{' '}
+            {state.step === 'pending'
+              ? '…'
+              : '. Check again to finish adding the Safe; the form stays locked until then.'}{' '}
             {txLink && (
               <a
                 href={txLink}
