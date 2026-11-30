@@ -28,7 +28,7 @@ async function start({ target }: ToWorker) {
     transport: http(target.rpcUrl, {
       fetchFn: netguard.fetchFor('history'),
       retryCount: 0,
-      timeout: 30_000,
+      timeout: 5_000,
     }),
   })
   const progress = await scanHistory({
