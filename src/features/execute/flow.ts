@@ -100,7 +100,8 @@ export async function runExecution<L>(
   const start = store.get(key)
   if (isExecuting(start)) throw new Error('This transaction is already being executed.')
   if (start.kind === 'done') return { hash: start.txHash, outcome: start.outcome }
-  const earlier = start.kind === 'unconfirmed' ? start : undefined
+  // With nothing left to watch there's nothing to resume: start over
+  const earlier = start.kind === 'unconfirmed' && start.txHashes.length > 0 ? start : undefined
 
   let txHashes = earlier?.txHashes ?? []
   if (!earlier || options.resend) {
