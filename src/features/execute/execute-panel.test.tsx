@@ -14,11 +14,15 @@ import { ExecutePanel } from './execute-panel'
 
 const wallet = vi.hoisted(() => ({ address: undefined as string | undefined }))
 const mutate = vi.hoisted(() => vi.fn())
+const exec = vi.hoisted(() => ({
+  state: { kind: 'idle' } as Record<string, unknown>,
+  error: null as Error | null,
+}))
 
 vi.mock('wagmi', () => ({ useConnection: () => ({ address: wallet.address }) }))
 vi.mock('@/queries/settings', () => ({ useChain: () => undefined }))
 vi.mock('./use-execute', () => ({
-  useExecute: () => ({ state: { kind: 'idle' }, isPending: false, error: null, mutate }),
+  useExecute: () => ({ state: exec.state, isPending: false, error: exec.error, mutate }),
 }))
 
 const chainId = 1
@@ -98,6 +102,8 @@ const analysing = { pending: true, banners: undefined, typed: 'DELEGATECALL' }
 describe('ExecutePanel gates an approval given by executing', () => {
   beforeEach(() => {
     wallet.address = undefined
+    exec.state = { kind: 'idle' }
+    exec.error = null
   })
 
   describe.each([
@@ -180,5 +186,54 @@ describe('ExecutePanel gates an approval given by executing', () => {
         expect(r.html).not.toContain('provides the')
       }
     })
+  })
+})
+
+describe('ExecutePanel after a send it could not confirm', () => {
+  const safe = () => snapshot([first.address], 1n)
+  const sent = '0x1111111111111111111111111111111111111111111111111111111111111111'
+  const show = (review: typeof unconfirmed, signatures: readonly PackageSignature[] = []) =>
+    renderToStaticMarkup(
+      <ExecutePanel
+        chainId={chainId}
+        safe={safe()}
+        tx={tx}
+        safeTxHash={safeTxHash}
+        signatures={signatures}
+        review={review}
+      />,
+    )
+
+  beforeEach(() => {
+    wallet.address = first.address
+    exec.state = { kind: 'unconfirmed', txHashes: [sent], reason: 'The receipt timed out.' }
+    exec.error = null
+  })
+
+  it('says why Send again is missing until DELEGATECALL is typed', () => {
+    const before = show(unconfirmed)
+    expect(before).not.toContain('data-testid="execute-resend"')
+    expect(before).toContain('data-testid="execute-resend-hint"')
+    expect(before).toContain('DELEGATECALL')
+
+    const after = show(confirmed)
+    expect(after).toContain('data-testid="execute-resend"')
+    expect(after).not.toContain('data-testid="execute-resend-hint"')
+  })
+
+  it('asks for a wallet when none is connected', async () => {
+    wallet.address = undefined
+    // Signed already, so anyone could send it again once connected
+    const html = show(confirmed, [await signatureFrom(first)])
+    expect(html).not.toContain('data-testid="execute-resend"')
+    expect(html).toContain('Connect a wallet to send it again')
+  })
+
+  it("shows why a Send again failed, but doesn't repeat the unconfirmed reason", () => {
+    exec.error = new Error('User rejected the request.')
+    expect(show(confirmed)).toContain('data-testid="execute-retry-error"')
+
+    exec.error = new Error('The receipt timed out.')
+    expect(show(confirmed)).not.toContain('data-testid="execute-retry-error"')
   })
 })
