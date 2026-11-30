@@ -1,5 +1,5 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { executedSigners } from '@/core/signatures'
 import { run } from '@/effect/run'
@@ -67,7 +67,10 @@ export const useHistorySafes = () => useQuery(historySafesQuery)
 
 /** Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. */
 export function useResetHistory(chainId: number, safe: Address) {
-  const settings = useLoadedSettings()
+  // The settings when the reset ends, not when it began: the RPC may change while it waits
+  const loaded = useLoadedSettings()
+  const settings = useRef(loaded)
+  settings.current = loaded
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ version, floor }: { version: string; floor: bigint }) => {
@@ -82,7 +85,7 @@ export function useResetHistory(chainId: number, safe: Address) {
       await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
       // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
       const fresh = await run(getHistorySafe(chainId, safe))
-      const scan = fresh && historyTarget(settings, fresh)
+      const scan = fresh && historyTarget(settings.current, fresh)
       if (scan) startHistory(scan)
     },
   })
@@ -98,8 +101,11 @@ export function useTurnOffHistory() {
         await run(removeHistorySafe(h.chainId, h.safe))
         await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
         // Waits for a scan in another tab; that worker stops at its next chunk once it sees
-        // the record gone
-        await historyIndexer(historyTargetOf(h)).reset()
+        // the record gone. Deletes only if history is still off by then: another tab may have
+        // turned it back on and scanned meanwhile.
+        await historyIndexer(historyTargetOf(h)).reset({
+          when: async () => !(await run(getHistorySafe(h.chainId, h.safe))),
+        })
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.allHistory() }),
   })
