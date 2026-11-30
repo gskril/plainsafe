@@ -11,6 +11,7 @@ import { run } from '@/effect/run'
 import { approveHashAbi, readApprovals, readApprovalsMany } from '@/features/execute/approvals'
 import { waitForReceipt } from '@/features/execute/program'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
+import { describeError } from '@/lib/errors'
 import { useAccountOn } from '@/wallet/use-account-on'
 import { keys } from './keys'
 
@@ -86,13 +87,18 @@ export function useApproveHash(chainId: number, safe: Address, safeTxHash: Hex) 
         }),
         chainId,
       })
-      const receipt = await run(waitForReceipt(chainId, hash))
+      const receipt = await run(waitForReceipt(chainId, hash)).catch((e: unknown) => {
+        throw new Error(
+          `The approval was sent as ${hash}, but its receipt couldn't be read (${describeError(e).split('\n')[0]}). Refresh to see whether it's counted before approving again.`,
+        )
+      })
       if (receipt.status === 'reverted')
-        throw new Error(`The approval transaction ${hash} reverted.`)
+        throw new Error(`The approval transaction ${receipt.transactionHash} reverted.`)
       return hash
     },
-    // Re-read the Safe at a new block, and the approvals with it
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.safe(chainId, safe) }),
+    // Re-read the Safe at a new block, and the approvals with it. After a failure too: the
+    // approval may have been sent and mined even though its receipt couldn't be read
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.safe(chainId, safe) }),
   })
   return { ...mutation, busy }
 }

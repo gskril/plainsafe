@@ -27,6 +27,11 @@ export interface HistoryState {
 const workers = new Map<string, Worker>()
 /** What this tab last scanned each Safe with, for taking a scan over from another tab. */
 const targets = new Map<string, ScanTarget>()
+/**
+ * Safes whose scan failed in this tab. It isn't taken over from another tab again until the user
+ * starts it here: otherwise a scan that keeps failing would be handed back and forth forever.
+ */
+const failedHere = new Set<string>()
 /** Safes another tab is scanning, each with the way to stop waiting for that tab. */
 const following = new Map<string, AbortController>()
 let states: ReadonlyMap<string, HistoryState> = new Map()
@@ -93,7 +98,7 @@ function follow(key: string) {
       set(key, { elsewhere: false })
       const target = targets.get(key)
       const unfinished = cp?.enabled && (cp.status === undefined || cp.status === 'scanning')
-      if (unfinished && target) startHistory(target)
+      if (unfinished && target && !failedHere.has(key)) begin(target)
     })
     // Aborted: this tab stopped following
     .catch(() => undefined)
@@ -112,7 +117,13 @@ export function historyTarget(settings: Settings, cp: HistoryCheckpoint): ScanTa
   }
 }
 
+/** Start (or continue) a Safe's scan because the app or the user asked for it. */
 export function startHistory(target: ScanTarget) {
+  failedHere.delete(historyKey(target.chainId, target.safe))
+  begin(target)
+}
+
+function begin(target: ScanTarget) {
   const key = historyKey(target.chainId, target.safe)
   if (workers.has(key)) return
   unfollow(key)
@@ -142,6 +153,7 @@ export function startHistory(target: ScanTarget) {
         stop(key)
         break
       case 'error':
+        failedHere.add(key)
         stop(key)
         set(key, { error: m.message })
         break
@@ -151,6 +163,7 @@ export function startHistory(target: ScanTarget) {
   // the Safe would count as scanning until the page reloads
   const crashed = (what: string) => {
     if (workers.get(key) !== worker) return
+    failedHere.add(key)
     stop(key)
     set(key, { error: `The history scan stopped unexpectedly (${what}).` })
   }
@@ -188,14 +201,15 @@ export function stopAllHistory() {
   targets.clear()
 }
 
-/** How long a reset waits for another tab's scan to let go before going ahead anyway. */
+/** How long a reset waits for another tab's scan to let go of the Safe's lock. */
 const STOP_TIMEOUT = 5_000
 
 /**
  * Change a Safe's stored history (reset it, or turn it off) with no scan running in any tab:
  * ours is stopped, the other tabs are told to stop theirs, and `f` runs holding the Safe's lock,
  * which a scanning worker holds until it's gone. Otherwise a scan in another tab would write its
- * old checkpoint back over the change.
+ * old checkpoint back over the change. The other tabs are told again once it's done, so they
+ * re-read what's stored now and not what they may have read while it was changing.
  */
 export async function withHistoryStopped<A>(
   chainId: number,
@@ -203,23 +217,25 @@ export async function withHistoryStopped<A>(
   f: () => Promise<A>,
 ): Promise<A> {
   const key = historyKey(chainId, safe)
+  const tellOthers = () => channel?.postMessage({ key, stop: true } satisfies Broadcast)
   stopHistory(chainId, safe)
-  channel?.postMessage({ key, stop: true } satisfies Broadcast)
-  if (!navigator.locks) return f()
+  tellOthers()
+  if (!navigator.locks) return f().finally(tellOthers)
   let started = false
-  const guarded = () => {
-    started = true
-    return f()
-  }
   try {
     return await navigator.locks.request(
       lockName(key),
       { signal: AbortSignal.timeout(STOP_TIMEOUT) },
-      guarded,
+      () => {
+        started = true
+        return f().finally(tellOthers)
+      },
     )
   } catch (e) {
     if (started) throw e
-    // A tab that didn't let go in time (an older version, say): as before, go ahead without it
-    return f()
+    // Going ahead anyway would let that scan write over the change
+    throw new Error(
+      "Another Plain Safe tab is still scanning this Safe's history and didn't stop. Close or reload that tab, then try again.",
+    )
   }
 }

@@ -307,6 +307,27 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
         >
           {CREATE_BUTTON[state.step]}
         </Button>
+        {state.step === 'unconfirmed' && connection.address && (
+          <div className="flex flex-col items-start gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="create-resend"
+              onClick={() =>
+                create.mutate(
+                  { name, resend: true },
+                  { onSuccess: () => navigate(`/safe/${plan.chainId}/${plan.address}`) },
+                )
+              }
+            >
+              Send again
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Only if your wallet shows that transaction was dropped. If both are mined, the second
+              one fails and its gas is wasted.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   )

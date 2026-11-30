@@ -19,8 +19,9 @@ function setup() {
       onStep('wallet')
       return H1
     }),
-    waitForReceipt: vi.fn<Steps['waitForReceipt']>(async () => ({
+    waitForReceipt: vi.fn<Steps['waitForReceipt']>(async (transactionHash) => ({
       status: 'success',
+      transactionHash,
       logs: ['ok'],
     })),
     outcome: vi.fn<Steps['outcome']>((logs) => (logs[0] === 'ok' ? 'executed' : undefined)),
@@ -34,7 +35,7 @@ describe('runExecution (SPEC §3.8)', () => {
   it('walks idle → estimating → wallet → pending → done and records the result', async () => {
     const t = setup()
     await expect(t.go()).resolves.toEqual({ hash: H1, outcome: 'executed' })
-    expect(t.seen).toEqual(['estimating', 'wallet', 'pending', 'done'])
+    expect(t.seen).toEqual(['estimating', 'estimating', 'wallet', 'pending', 'done'])
     expect(t.steps.record).toHaveBeenCalledWith({ status: 'executed', txHash: H1 })
   })
 
@@ -49,7 +50,7 @@ describe('runExecution (SPEC §3.8)', () => {
     const t = setup()
     t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
     await expect(t.go()).rejects.toThrow('timeout')
-    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHash: H1, reason: 'timeout' })
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H1], reason: 'timeout' })
 
     await expect(t.go()).resolves.toEqual({ hash: H1, outcome: 'executed' })
     expect(t.steps.send).toHaveBeenCalledTimes(1)
@@ -71,7 +72,9 @@ describe('runExecution (SPEC §3.8)', () => {
     t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
     await expect(t.go()).rejects.toThrow()
     t.steps.send.mockResolvedValueOnce(H2)
-    await expect(t.go(true)).resolves.toEqual({ hash: H2, outcome: 'executed' })
+    await t.go(true)
+    expect(t.steps.send).toHaveBeenCalledTimes(2)
+    expect(t.steps.waitForReceipt).toHaveBeenCalledWith(H2)
   })
 
   it('goes back to the unconfirmed transaction when a resend is not sent', async () => {
@@ -80,23 +83,31 @@ describe('runExecution (SPEC §3.8)', () => {
     await expect(t.go()).rejects.toThrow()
     t.steps.send.mockRejectedValueOnce(new Error('GS026'))
     await expect(t.go(true)).rejects.toThrow('GS026')
-    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHash: H1, reason: 'timeout' })
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H1], reason: 'timeout' })
   })
 
   it('allows a new attempt after a revert, or a receipt without this execution', async () => {
     const reverted = setup()
-    reverted.steps.waitForReceipt.mockResolvedValue({ status: 'reverted', logs: [] })
+    reverted.steps.waitForReceipt.mockResolvedValue({
+      status: 'reverted',
+      transactionHash: H1,
+      logs: [],
+    })
     await expect(reverted.go()).rejects.toThrow('reverted')
     expect(reverted.store.get(KEY)).toEqual({ kind: 'idle' })
 
     const other = setup()
-    other.steps.waitForReceipt.mockResolvedValue({ status: 'success', logs: ['other'] })
+    other.steps.waitForReceipt.mockResolvedValue({
+      status: 'success',
+      transactionHash: H1,
+      logs: ['other'],
+    })
     await expect(other.go()).rejects.toThrow("didn't execute")
     expect(other.store.get(KEY)).toEqual({ kind: 'idle' })
     expect(other.steps.record).not.toHaveBeenCalled()
   })
 
-  it('refuses to start while a run is in progress', async () => {
+  it('is busy before the wallet step resolves, so a second run cannot also send', async () => {
     let release: (h: Hex) => void = () => undefined
     const t = setup()
     t.steps.send.mockImplementation(
@@ -106,10 +117,53 @@ describe('runExecution (SPEC §3.8)', () => {
         }),
     )
     const first = t.go()
-    t.store.set(KEY, { kind: 'wallet' })
+    // No step has been reported yet: the wallet is still switching chains
+    expect(t.store.get(KEY).kind).toBe('estimating')
     await expect(t.go()).rejects.toThrow('already being executed')
     release(H1)
     await first
     expect(t.steps.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps watching the first transaction after a resend', async () => {
+    const t = setup()
+    t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
+    await expect(t.go()).rejects.toThrow()
+    t.steps.send.mockResolvedValueOnce(H2)
+    // The first one executes after all; the second reverts
+    t.steps.waitForReceipt.mockImplementation(async (transactionHash) =>
+      transactionHash === H1
+        ? { status: 'success', transactionHash, logs: ['ok'] }
+        : { status: 'reverted', transactionHash, logs: [] },
+    )
+    await expect(t.go(true)).resolves.toEqual({ hash: H1, outcome: 'executed' })
+    expect(t.steps.record).toHaveBeenCalledWith({ status: 'executed', txHash: H1 })
+  })
+
+  it('keeps every hash when one receipt is final and another cannot be read', async () => {
+    const t = setup()
+    t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
+    await expect(t.go()).rejects.toThrow()
+    t.steps.send.mockResolvedValueOnce(H2)
+    t.steps.waitForReceipt.mockImplementation(async (transactionHash) => {
+      if (transactionHash === H1) throw new Error('timeout')
+      return { status: 'reverted', transactionHash, logs: [] }
+    })
+    await expect(t.go(true)).rejects.toThrow('timeout')
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H1, H2], reason: 'timeout' })
+  })
+
+  it('records the hash that was mined when the wallet replaced the transaction', async () => {
+    const t = setup()
+    t.steps.waitForReceipt.mockResolvedValue({
+      status: 'success',
+      transactionHash: H2,
+      logs: ['ok'],
+    })
+    t.steps.record.mockRejectedValueOnce(new Error('storage'))
+    await expect(t.go()).rejects.toThrow('storage')
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H2], reason: 'storage' })
+    await expect(t.go()).resolves.toEqual({ hash: H2, outcome: 'executed' })
+    expect(t.steps.waitForReceipt).toHaveBeenLastCalledWith(H2)
   })
 })

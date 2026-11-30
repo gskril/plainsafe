@@ -8,15 +8,17 @@ import { waitForReceipt } from '@/features/execute/program'
 import { keyedStore, useKeyed } from '@/lib/keyed-store'
 import { keys } from '@/queries/keys'
 import { useAccountOn } from '@/wallet/use-account-on'
-import { checkCreation, loadCreatedSafe } from './create-program'
+import { checkCreation, isDeployed, loadCreatedSafe } from './create-program'
 import { safeRecord, saveSafe, setLabel } from './store'
 
 /**
- * idle → checking → wallet → pending → verifying → done. Once the transaction is sent its hash is
- * kept: if the receipt can't be read, or the new Safe can't be checked or saved, the state is
- * `unconfirmed` and running again picks up from that transaction instead of sending another
- * (which could only fail: the address would be taken). Kept per predicted address, outside any
- * component, so closing and reopening the form's review shows the same step.
+ * idle → checking → wallet → pending → verifying → done. Once a transaction is sent, a failure
+ * (the receipt can't be read, or the new Safe can't be checked or saved) leaves the state
+ * `unconfirmed`, and running again picks up from there instead of starting over. What decides
+ * whether the Safe was created is code at the predicted address, not one transaction's receipt:
+ * that stays right if the wallet replaced the transaction, or another one was sent after it.
+ * Kept per predicted address, outside any component, so closing and reopening the form's review
+ * shows the same step.
  */
 export type CreateState =
   | { readonly step: 'idle' | 'checking' | 'wallet' }
@@ -38,17 +40,20 @@ export function useCreateSafe(plan: CreationPlan) {
   const set = (s: CreateState) => creations.set(key, s)
 
   const mutation = useMutation({
-    mutationFn: async ({ name }: { name?: string }) => {
+    /** `resend` sends a new transaction although one is unconfirmed, for when that one was dropped. */
+    mutationFn: async ({ name, resend }: { name?: string; resend?: boolean }) => {
       const start = creations.get(key)
       if (isCreating(start)) throw new Error('This Safe is already being created.')
-      let hash: Hex
-      if (start.step === 'unconfirmed' || start.step === 'done') {
-        hash = start.txHash
-      } else {
+      const earlier = 'txHash' in start ? start : undefined
+      let hash = earlier?.txHash
+      if (!hash || resend) {
+        // Busy from here on, before the first await (the wallet may take a while to switch
+        // chains): a second run started meanwhile is refused above
+        set({ step: 'checking' })
         try {
           const from = await accountOn(plan.chainId, 'Connect a wallet to create the Safe.')
-          // Checked again right before sending, from the account that will send
-          set({ step: 'checking' })
+          // Checked again right before sending, from the account that will send. This fails if
+          // the address is taken, so nothing is sent again once an earlier transaction created it
           const { gas } = await run(checkCreation(plan, from))
           set({ step: 'wallet' })
           hash = await send.mutateAsync({
@@ -58,24 +63,31 @@ export function useCreateSafe(plan: CreationPlan) {
             ...(gas ? { gas: withGasHeadroom(gas) } : {}),
           })
         } catch (e) {
-          set({ step: 'idle' })
+          // Nothing new was sent: back to where we were
+          set(earlier ? { step: 'unconfirmed', txHash: earlier.txHash } : { step: 'idle' })
           throw e
         }
       }
+      const txHash = hash
       try {
-        set({ step: 'pending', txHash: hash })
-        const receipt = await run(waitForReceipt(plan.chainId, hash, 'create'))
-        const created = receipt.status === 'success' && createdSafe(receipt.logs, plan.to)
-        if (!created || !isAddressEqual(created, plan.address)) {
-          // Final: this transaction created nothing here, so a new one may be sent
-          set({ step: 'idle' })
-          throw new Error(
-            receipt.status === 'reverted'
-              ? `The transaction ${hash} reverted onchain. No Safe was created.`
-              : `Transaction ${hash} didn't create the Safe at ${plan.address}.`,
-          )
+        set({ step: 'pending', txHash })
+        // Resuming: the Safe may be there already, whatever became of this hash
+        if (!(earlier && (await run(isDeployed(plan))))) {
+          const receipt = await run(waitForReceipt(plan.chainId, txHash, 'create'))
+          const created = receipt.status === 'success' && createdSafe(receipt.logs, plan.to)
+          const here = !!created && isAddressEqual(created, plan.address)
+          // An earlier transaction may have created it instead of this one
+          if (!here && !(await run(isDeployed(plan)))) {
+            // Final: nothing was created here, so a new transaction may be sent
+            set({ step: 'idle' })
+            throw new Error(
+              receipt.status === 'reverted'
+                ? `The transaction ${receipt.transactionHash} reverted onchain. No Safe was created.`
+                : `Transaction ${receipt.transactionHash} didn't create the Safe at ${plan.address}.`,
+            )
+          }
         }
-        set({ step: 'verifying', txHash: hash })
+        set({ step: 'verifying', txHash })
         const safe = await run(loadCreatedSafe(plan.chainId, plan.address))
         queryClient.setQueryData(keys.safe(plan.chainId, plan.address), safe)
         const record = safeRecord(safe)
@@ -86,11 +98,11 @@ export function useCreateSafe(plan: CreationPlan) {
         await run(saveSafe('safes', record))
         const label = name?.trim()
         if (label) await run(setLabel({ chainId: plan.chainId, address: plan.address, label }))
-        set({ step: 'done', txHash: hash })
+        set({ step: 'done', txHash })
         return safe
       } catch (e) {
-        // Still sent: unless the receipt settled it above, the next run resumes from this hash
-        if (creations.get(key).step !== 'idle') set({ step: 'unconfirmed', txHash: hash })
+        // Still sent: unless the chain settled it above, the next run resumes from here
+        if (creations.get(key).step !== 'idle') set({ step: 'unconfirmed', txHash })
         throw e
       }
     },

@@ -14,6 +14,8 @@ import type { PackageSignature } from '@/schemas/package'
 import { isExecuting } from './flow'
 import { useExecute } from './use-execute'
 
+const latest = (hashes: readonly Hex[]) => hashes[hashes.length - 1] as Hex
+
 export function ExecutePanel(props: {
   chainId: number
   safe: SafeSnapshot
@@ -70,7 +72,7 @@ export function ExecutePanel(props: {
     return (
       <div className="flex flex-col items-end gap-2" data-testid="execute-panel">
         <p className="text-right text-sm break-all">
-          Waiting for {state.txHash}… {explorer(state.txHash)}
+          Waiting for {latest(state.txHashes)}… {explorer(latest(state.txHashes))}
         </p>
         <Button size="lg" data-testid="execute" disabled>
           Executing…
@@ -83,8 +85,11 @@ export function ExecutePanel(props: {
     return (
       <div className="flex flex-col items-end gap-2 text-right" data-testid="execute-panel">
         <p className="max-w-md text-sm text-destructive break-all" data-testid="execute-error">
-          Sent as {state.txHash}, but Plain Safe couldn't confirm what happened to it:{' '}
-          {state.reason} {explorer(state.txHash)}
+          Sent as {latest(state.txHashes)}
+          {state.txHashes.length > 1 &&
+            ` (after ${state.txHashes.length - 1} earlier, still watched)`}
+          , but Plain Safe couldn't confirm what happened to it: {state.reason}{' '}
+          {explorer(latest(state.txHashes))}
         </p>
         <Button
           size="lg"
@@ -107,7 +112,7 @@ export function ExecutePanel(props: {
             </Button>
             <p className="max-w-md text-xs text-muted-foreground">
               Only send again if your wallet shows that transaction was dropped. If both are mined,
-              the second one fails and its gas is wasted.
+              one of them fails and its gas is wasted.
             </p>
           </>
         )}
