@@ -231,6 +231,7 @@ Every transaction is reviewed on the same screen, whether you built it or import
 
 - **Anyone can execute** once `collectedValidSignatures ≥ threshold`.
 - If the executor is an owner who hasn't signed and exactly one signature is missing, the app adds a **pre-validated signature** for them.
+  - Executing then also gives that owner's approval, so **Execute waits for the same gate as Sign and Approve onchain**: the review must be complete (not "Checking…", signing not refused) and the typed `DELEGATECALL` confirmation (§7.4) given. The page shares one confirmation field between them, tied to the chain, Safe, safeTxHash and connected account: it clears when any of them changes, including direct navigation to another transaction or a wallet switch. Broadcasting a transaction that already has enough signatures adds no approval and is not gated.
 - Signatures are **sorted in ascending order by signer address**, as `checkNSignatures` requires.
 - The app switches chain, runs `eth_estimateGas` on the real `execTransaction`, and sends the call through wagmi.
 - If `eth_estimateGas` fails, `GSxxx` revert codes are translated into plain language (a bundled table from safe-smart-account's error codes).
@@ -624,7 +625,7 @@ These are computed from the decoded transaction and **never from descriptor text
 
 | Rule | Severity | Behavior |
 |---|---|---|
-| `operation = 1` (delegatecall) to anything other than a MultiSend or MultiSendCallOnly verified by code hash | 🔴 Red | "DELEGATECALL to an unknown contract can take over this Safe." You must type a confirmation before signing. |
+| `operation = 1` (delegatecall) to anything other than a MultiSend or MultiSendCallOnly verified by code hash **whose calldata decodes as a batch, with every call in it checked by these rules**. Batches are decoded one level deep, so a delegatecall to a verified MultiSend *inside* a batch (or to one whose calldata isn't a well-formed batch) stays opaque and is flagged too | 🔴 Red | "DELEGATECALL to an unknown contract can take over this Safe" (for an opaque MultiSend: "DELEGATECALL to a MultiSend whose calls are not checked"). You must type a confirmation before signing. |
 | Changes owners, threshold, modules, guard or fallback handler | 🟠 Orange | A before → after view of owners and threshold |
 | Calldata that can't be decoded | 🟡 Yellow | "Unverified: raw calldata"; the button reads **Sign unverified transaction** |
 | Non-zero `gasPrice`, a `gasToken`, or a `refundReceiver` | 🟡 Yellow | Explains how gas refunds can drain funds |

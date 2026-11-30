@@ -1,6 +1,7 @@
 // #/safe/:chainId/:address/tx/:safeTxHash: a stored package (SPEC §3.4–§3.8).
 import { ExternalLink } from 'lucide-react'
 import { type Address, type Hex, isHex } from 'viem'
+import { useConnection } from 'wagmi'
 import { useLocation, useParams } from 'wouter'
 import { explorerUrl } from '@/chains'
 import { Callout } from '@/components/callout'
@@ -20,7 +21,7 @@ import { usePackage } from '@/queries/packages'
 import { useChain } from '@/queries/settings'
 import type { StoredPackage } from '@/schemas/stored-package'
 import { type ReviewContext, ReviewScreen } from './review-screen'
-import { SignButton } from './sign-actions'
+import { confirmationIdentity, SignButton, useTypedConfirmation } from './sign-actions'
 import { SignatureProgress } from './signature-progress'
 import { useSignAndSave } from './use-sign-and-save'
 
@@ -93,6 +94,12 @@ function PackageSections({
   const approvals = useApprovals(chainId, snapshot, safeTxHash)
   const signAndSave = useSignAndSave(chainId, safe, tx)
   const approve = useApproveHash()
+  const connection = useConnection()
+  // One typed confirmation for Sign, Approve onchain and an Execute that adds an approval (§3.8),
+  // for this transaction and this account only: it clears when either changes.
+  const [typed, setTyped] = useTypedConfirmation(
+    confirmationIdentity({ chainId, safe, safeTxHash, account: connection.address }),
+  )
   return (
     <>
       {execution && <ExecutionState chainId={chainId} execution={execution} />}
@@ -123,6 +130,8 @@ function PackageSections({
             }
             approveBusy={approve.isPending}
             approveError={approve.error}
+            typed={typed}
+            onTypedChange={setTyped}
           />
           {snapshot && (
             <ExecutePanel
@@ -132,6 +141,7 @@ function PackageSections({
               safeTxHash={safeTxHash}
               signatures={signatures}
               approvedBy={approvals.data}
+              review={{ pending: ctx.pending, banners: ctx.banners, typed }}
             />
           )}
           {snapshot?.nonce !== undefined &&
