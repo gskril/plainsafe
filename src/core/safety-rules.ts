@@ -107,7 +107,7 @@ function callBanners(
             rule: 'delegatecall',
             severity: 'red',
             title: 'DELEGATECALL to a MultiSend whose calls are not checked',
-            body: `${call.to} is a verified MultiSend, but Plain Safe could not check the calls inside it: batches are only decoded one level deep. Any of them can be a DELEGATECALL that takes over this Safe. Only sign if you know exactly why this is needed.`,
+            body: `${call.to} is a verified MultiSend, but Plain Safe could not inspect the calls this batch makes with this Safe's authority: batches are only decoded one level deep. With the full MultiSend (not MultiSendCallOnly), those calls can include a DELEGATECALL that takes over this Safe. Only sign if you know exactly why this is needed.`,
           }
         : {
             rule: 'delegatecall',

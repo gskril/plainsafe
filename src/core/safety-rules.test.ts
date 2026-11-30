@@ -182,13 +182,15 @@ describe('decodeCalldata', () => {
 })
 
 describe('batches (MultiSend, P1)', () => {
-  const MULTISEND: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
+  // Full MultiSend v1.4.1, not MultiSendCallOnly: only the full contract can run the nested
+  // delegatecalls below onchain.
+  const MULTISEND: Address = '0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526'
   const other: Address = '0x000000000000000000000000000000000000dEaD'
   const decodeInner = (c: BatchCall) =>
     decodeCalldata(c.data, c.to === safe ? [{ source: 'Safe', abi: safeManagementAbi }] : sources)
   const batch = (calls: BatchCall[], extra: Partial<SafetyInput> = {}) => {
     const tx: SafeTx = { ...base, to: MULTISEND, operation: 1, data: encodeMultiSend(calls) }
-    const decoded = decodeBatch(tx.data, 'MultiSendCallOnly', decodeInner)
+    const decoded = decodeBatch(tx.data, 'MultiSend v1.4.1', decodeInner)
     if (!decoded) throw new Error('not a batch')
     return safetyBanners(
       input(tx, {
@@ -255,6 +257,7 @@ describe('batches (MultiSend, P1)', () => {
     }
     const extra = {
       innerTargets: new Map([
+        // The nested batch targets the same full MultiSend v1.4.1 deployment
         [MULTISEND.toLowerCase(), verifiedMultiSend],
         [
           other.toLowerCase(),
@@ -305,7 +308,7 @@ describe('batches (MultiSend, P1)', () => {
       { operation: 0, to: token, value: 0n, data: transfer },
     ]
     const tx: SafeTx = { ...base, to: MULTISEND, operation: 1, data: encodeMultiSend(calls) }
-    const decoded = decodeBatch(tx.data, 'MultiSendCallOnly', decodeInner)
+    const decoded = decodeBatch(tx.data, 'MultiSend v1.4.1', decodeInner)
     expect(decoded && describeCall(tx, decoded, safe, { symbol: 'ETH', decimals: 18 })).toBe(
       'Batch of 3 calls: send 0.01 ETH to 0x0000…dEaD; transfer tokens (0x7b79…E7f9) to 0x0000…0001; …',
     )
