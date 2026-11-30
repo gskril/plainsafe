@@ -57,7 +57,18 @@ export const checkpointsQuery = {
   queryFn: () => run(listCheckpoints),
 }
 
-export const useHistoryCheckpoints = () => useQuery(checkpointsQuery)
+/** Re-read when another tab resets or turns off any Safe's history (Settings lists them all). */
+export function useHistoryCheckpoints() {
+  const queryClient = useQueryClient()
+  const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
+  let changedElsewhere = 0
+  for (const s of all.values()) changedElsewhere += s.changedElsewhere ?? 0
+  useEffect(() => {
+    if (changedElsewhere > 0)
+      void queryClient.invalidateQueries({ queryKey: checkpointsQuery.queryKey })
+  }, [changedElsewhere, queryClient])
+  return useQuery(checkpointsQuery)
+}
 
 /** Start a Safe's history over from its singleton's deploy block, and start its scan. */
 export function useResetHistory(chainId: number, safe: Address) {

@@ -140,7 +140,7 @@ describe('runExecution (SPEC §3.8)', () => {
     expect(t.steps.record).toHaveBeenCalledWith({ status: 'executed', txHash: H1 })
   })
 
-  it('keeps every hash when one receipt is final and another cannot be read', async () => {
+  it('keeps only the hashes whose receipt could not be read', async () => {
     const t = setup()
     t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
     await expect(t.go()).rejects.toThrow()
@@ -150,7 +150,8 @@ describe('runExecution (SPEC §3.8)', () => {
       return { status: 'reverted', transactionHash, logs: [] }
     })
     await expect(t.go(true)).rejects.toThrow('timeout')
-    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H1, H2], reason: 'timeout' })
+    // H2 is settled (reverted); only H1 still needs its receipt
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H1], reason: 'timeout' })
   })
 
   it('records the hash that was mined when the wallet replaced the transaction', async () => {
@@ -165,5 +166,25 @@ describe('runExecution (SPEC §3.8)', () => {
     expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H2], reason: 'storage' })
     await expect(t.go()).resolves.toEqual({ hash: H2, outcome: 'executed' })
     expect(t.steps.waitForReceipt).toHaveBeenLastCalledWith(H2)
+  })
+
+  it('settles once every attempt is mined, even if a replaced hash can no longer be read', async () => {
+    const t = setup()
+    t.steps.waitForReceipt.mockRejectedValueOnce(new Error('timeout'))
+    await expect(t.go()).rejects.toThrow()
+    t.steps.send.mockResolvedValueOnce(H2)
+    // H1 was replaced and its replacement reverted; H2's receipt can't be read yet
+    t.steps.waitForReceipt.mockImplementation(async (transactionHash) => {
+      if (transactionHash === H2) throw new Error('timeout')
+      return { status: 'reverted', transactionHash: `0x${'33'.repeat(32)}`, logs: [] }
+    })
+    await expect(t.go(true)).rejects.toThrow('timeout')
+    expect(t.store.get(KEY)).toEqual({ kind: 'unconfirmed', txHashes: [H2], reason: 'timeout' })
+    // Later H2 is readable, and the replaced H1 no longer is: it isn't asked for again
+    t.steps.waitForReceipt.mockImplementation(async (transactionHash) => {
+      if (transactionHash === H1) throw new Error('timeout')
+      return { status: 'success', transactionHash, logs: ['ok'] }
+    })
+    await expect(t.go()).resolves.toEqual({ hash: H2, outcome: 'executed' })
   })
 })

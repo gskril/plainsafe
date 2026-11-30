@@ -119,11 +119,16 @@ export async function runExecution<L>(
   const unconfirmed = (hashes: readonly Hex[], e: unknown) =>
     store.set(key, { kind: 'unconfirmed', txHashes: hashes, reason: steps.describeError(e) })
 
+  // Hashes whose receipt hasn't been read. One that was read without the execution is settled
+  // for good and needn't be watched again (asking for it again may not even find its receipt,
+  // if the wallet replaced it)
+  const unread = new Set(txHashes)
   let found: Settled | undefined
   try {
     found = await firstExecution(
       txHashes.map(async (txHash): Promise<Settled> => {
         const receipt = await steps.waitForReceipt(txHash)
+        unread.delete(txHash)
         const outcome = receipt.status === 'success' ? steps.outcome(receipt.logs) : undefined
         return outcome
           ? { txHash: receipt.transactionHash, outcome }
@@ -131,7 +136,10 @@ export async function runExecution<L>(
       }),
     )
   } catch (e) {
-    unconfirmed(txHashes, e)
+    unconfirmed(
+      txHashes.filter((h) => unread.has(h)),
+      e,
+    )
     throw e
   }
   if (!found?.outcome) {
