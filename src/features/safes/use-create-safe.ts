@@ -29,6 +29,11 @@ export const creationKey = (plan: CreationPlan) => `${plan.chainId}:${plan.addre
 /** In the middle of a step: nothing else may start, and the form can't change under it. */
 export const isCreating = (s: CreateState) =>
   s.step === 'checking' || s.step === 'wallet' || s.step === 'pending' || s.step === 'verifying'
+/**
+ * The form can't change: a step is running, or a creation was sent and still has to be checked.
+ * Editing would change the predicted address and lose the Check again for the one that was sent.
+ */
+export const locksForm = (s: CreateState) => isCreating(s) || s.step === 'unconfirmed'
 
 /** Create a Safe (SPEC §3.14): check, send from the wallet, then verify it like any added Safe. */
 export function useCreateSafe(plan: CreationPlan) {
