@@ -14,7 +14,58 @@ import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import type { ReviewContext } from './review-screen'
 
-const CONFIRM_WORD = 'DELEGATECALL'
+export const CONFIRM_WORD = 'DELEGATECALL'
+
+/**
+ * What still blocks a new owner approval, however it's given: a signature, an onchain approval,
+ * or a pre-validated signature by executing (SPEC §3.8, §7.4). One gate for all three.
+ */
+export function approvalBlocked(args: {
+  pending: boolean
+  banners?: readonly Banner[] | undefined
+  typed: string
+}): 'checking' | 'refused' | 'unconfirmed' | undefined {
+  if (args.pending || !args.banners) return 'checking'
+  if (signingRefused(args.banners)) return 'refused'
+  if (needsTypedConfirmation(args.banners) && args.typed !== CONFIRM_WORD) return 'unconfirmed'
+  return undefined
+}
+
+/**
+ * Who is confirming what: chain, Safe, safeTxHash and connected account. A confirmation typed for
+ * one transaction or one owner never carries over to another.
+ */
+export function confirmationIdentity(args: {
+  chainId: number
+  safe: string
+  safeTxHash: string
+  account?: string | undefined
+}): string {
+  return [args.chainId, args.safe, args.safeTxHash, args.account ?? '']
+    .map((p) => String(p).toLowerCase())
+    .join(':')
+}
+
+export interface Confirmation {
+  readonly identity: string
+  readonly typed: string
+}
+
+/** The confirmation for `identity`: the same state if it matches, else cleared. */
+export function confirmationFor(state: Confirmation, identity: string): Confirmation {
+  return state.identity === identity ? state : { identity, typed: '' }
+}
+
+/**
+ * The typed DELEGATECALL confirmation, cleared whenever the identity changes. React may reuse the
+ * component across routes and accounts, so the reset happens during render, not in an effect.
+ */
+export function useTypedConfirmation(identity: string) {
+  const [state, setState] = useState<Confirmation>({ identity, typed: '' })
+  const current = confirmationFor(state, identity)
+  if (current !== state) setState(current)
+  return [current.typed, (typed: string) => setState({ identity, typed })] as const
+}
 
 type SignState =
   | { readonly kind: 'checking' }
@@ -62,10 +113,15 @@ export function SignButton(
     onApprove?: (() => void) | undefined
     approveBusy?: boolean
     approveError?: Error | null
+    /** The typed confirmation, when the page shares it with Execute (SPEC §3.8). */
+    typed?: string
+    onTypedChange?: (typed: string) => void
   },
 ) {
   const connection = useConnection()
-  const [typed, setTyped] = useState('')
+  const [ownTyped, setOwnTyped] = useTypedConfirmation(connection.address ?? '')
+  const typed = props.typed ?? ownTyped
+  const setTyped = props.onTypedChange ?? setOwnTyped
   const state = signState({
     pending: props.pending,
     banners: props.banners,
@@ -76,7 +132,8 @@ export function SignButton(
     approvedBy: props.approvedBy,
   })
   const confirm = props.banners ? needsTypedConfirmation(props.banners) : false
-  const unconfirmed = confirm && typed !== CONFIRM_WORD
+  const unconfirmed =
+    approvalBlocked({ pending: props.pending, banners: props.banners, typed }) === 'unconfirmed'
   const error = props.error ?? props.approveError
   const label = props.simulationFailed
     ? 'Sign anyway'

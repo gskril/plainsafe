@@ -78,9 +78,13 @@ describe('safety rules (SPEC §7.4)', () => {
     const b = safetyBanners(input({ ...base, operation: 1 }))
     expect(b.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
     expect(needsTypedConfirmation(b)).toBe(true)
-    expect(
-      rules(input({ ...base, operation: 1 }, { targetIsVerifiedMultiSend: true })),
-    ).not.toContain('red:delegatecall')
+  })
+
+  it('red: a verified MultiSend whose calldata is not a decoded batch is not exempt (#27)', () => {
+    // Its calls weren't inspected, so the code-hash match alone doesn't make it safe
+    const b = safetyBanners(input({ ...base, operation: 1 }, { targetIsVerifiedMultiSend: true }))
+    expect(b.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
+    expect(needsTypedConfirmation(b)).toBe(true)
   })
 
   it('orange: owner, threshold, module, guard and fallback handler changes on the Safe itself', () => {
@@ -178,13 +182,15 @@ describe('decodeCalldata', () => {
 })
 
 describe('batches (MultiSend, P1)', () => {
-  const MULTISEND: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
+  // Full MultiSend v1.4.1, not MultiSendCallOnly: only the full contract can run the nested
+  // delegatecalls below onchain.
+  const MULTISEND: Address = '0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526'
   const other: Address = '0x000000000000000000000000000000000000dEaD'
   const decodeInner = (c: BatchCall) =>
     decodeCalldata(c.data, c.to === safe ? [{ source: 'Safe', abi: safeManagementAbi }] : sources)
   const batch = (calls: BatchCall[], extra: Partial<SafetyInput> = {}) => {
     const tx: SafeTx = { ...base, to: MULTISEND, operation: 1, data: encodeMultiSend(calls) }
-    const decoded = decodeBatch(tx.data, 'MultiSendCallOnly', decodeInner)
+    const decoded = decodeBatch(tx.data, 'MultiSend v1.4.1', decodeInner)
     if (!decoded) throw new Error('not a batch')
     return safetyBanners(
       input(tx, {
@@ -241,6 +247,60 @@ describe('batches (MultiSend, P1)', () => {
     expect(needsTypedConfirmation(banners)).toBe(true)
   })
 
+  it('flags an unknown delegatecall behind a nested verified MultiSend like a direct one (#27)', () => {
+    const unknown: BatchCall = { operation: 1, to: other, value: 0n, data: '0x' }
+    const verifiedMultiSend = {
+      hasCode: true,
+      selectors: new Set(['0x8d80ff0a']),
+      isDelegatedEoa: false,
+      isVerifiedMultiSend: true,
+    }
+    const extra = {
+      innerTargets: new Map([
+        // The nested batch targets the same full MultiSend v1.4.1 deployment
+        [MULTISEND.toLowerCase(), verifiedMultiSend],
+        [
+          other.toLowerCase(),
+          {
+            hasCode: true,
+            selectors: new Set<string>(),
+            isDelegatedEoa: false,
+            isVerifiedMultiSend: false,
+          },
+        ],
+      ]),
+    }
+    const direct = batch([unknown], extra)
+    const nested = batch(
+      [{ operation: 1, to: MULTISEND, value: 0n, data: encodeMultiSend([unknown]) }],
+      extra,
+    )
+    for (const b of [direct, nested]) {
+      expect(b.map((x) => `${x.severity}:${x.rule}:${x.call}`)).toContain('red:delegatecall:1')
+      expect(needsTypedConfirmation(b)).toBe(true)
+    }
+    expect(nested.find((x) => x.rule === 'delegatecall')?.title).toBe(
+      'Call 1 of 1: DELEGATECALL to a MultiSend whose calls are not checked',
+    )
+  })
+
+  it('keeps the warning at the depth limit, even for a nested batch of plain calls (#27)', () => {
+    // Batches are decoded one level deep; whatever lies past that is never inspected
+    const verifiedMultiSend = {
+      hasCode: true,
+      selectors: new Set(['0x8d80ff0a']),
+      isDelegatedEoa: false,
+      isVerifiedMultiSend: true,
+    }
+    const plain: BatchCall = { operation: 0, to: token, value: 0n, data: transfer }
+    const nested = batch(
+      [{ operation: 1, to: MULTISEND, value: 0n, data: encodeMultiSend([plain]) }],
+      { innerTargets: new Map([[MULTISEND.toLowerCase(), verifiedMultiSend]]) },
+    )
+    expect(nested.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
+    expect(needsTypedConfirmation(nested)).toBe(true)
+  })
+
   it('summarizes a batch from its calls', () => {
     const calls: BatchCall[] = [
       { operation: 0, to: other, value: 10n ** 16n, data: '0x' },
@@ -248,7 +308,7 @@ describe('batches (MultiSend, P1)', () => {
       { operation: 0, to: token, value: 0n, data: transfer },
     ]
     const tx: SafeTx = { ...base, to: MULTISEND, operation: 1, data: encodeMultiSend(calls) }
-    const decoded = decodeBatch(tx.data, 'MultiSendCallOnly', decodeInner)
+    const decoded = decodeBatch(tx.data, 'MultiSend v1.4.1', decodeInner)
     expect(decoded && describeCall(tx, decoded, safe, { symbol: 'ETH', decimals: 18 })).toBe(
       'Batch of 3 calls: send 0.01 ETH to 0x0000…dEaD; transfer tokens (0x7b79…E7f9) to 0x0000…0001; …',
     )

@@ -41,7 +41,10 @@ export interface SafetyInput {
   /** Safe authenticity: anything but 'verified' refuses signing. */
   readonly safeVerified: boolean
   readonly onchainNonce?: bigint
-  /** The target's own code hash matches a MultiSend or MultiSendCallOnly (SPEC §4.2). */
+  /**
+   * The target's own code hash matches a MultiSend or MultiSendCallOnly (SPEC §4.2). Exempts a
+   * delegatecall only when `decoded` is that batch, so its calls are checked too (SPEC §7.4).
+   */
   readonly targetIsVerifiedMultiSend: boolean
   /** From whatsabi, when available. */
   readonly target?: TargetFacts
@@ -94,13 +97,25 @@ function callBanners(
   const out: Banner[] = []
   const toSafe = call.to.toLowerCase() === safe.toLowerCase()
 
-  if (call.operation === 1 && !targetIsVerifiedMultiSend) {
-    out.push({
-      rule: 'delegatecall',
-      severity: 'red',
-      title: 'DELEGATECALL to an unknown contract',
-      body: `DELEGATECALL runs ${call.to}'s code with this Safe's storage and funds. It can take over this Safe. Only sign if you know exactly why this is needed.`,
-    })
+  // A verified MultiSend is exempt only once its calls were decoded here and checked one by one.
+  // Batches are decoded one level deep, so a MultiSend nested inside a batch (or one whose
+  // calldata isn't a well-formed batch) stays opaque and keeps the warning (issue #27).
+  if (call.operation === 1 && !(targetIsVerifiedMultiSend && decoded.kind === 'batch')) {
+    out.push(
+      targetIsVerifiedMultiSend
+        ? {
+            rule: 'delegatecall',
+            severity: 'red',
+            title: 'DELEGATECALL to a MultiSend whose calls are not checked',
+            body: `${call.to} is a verified MultiSend, but Plain Safe could not inspect the calls this batch makes with this Safe's authority: batches are only decoded one level deep. With the full MultiSend (not MultiSendCallOnly), those calls can include a DELEGATECALL that takes over this Safe. Only sign if you know exactly why this is needed.`,
+          }
+        : {
+            rule: 'delegatecall',
+            severity: 'red',
+            title: 'DELEGATECALL to an unknown contract',
+            body: `DELEGATECALL runs ${call.to}'s code with this Safe's storage and funds. It can take over this Safe. Only sign if you know exactly why this is needed.`,
+          },
+    )
   }
 
   if (

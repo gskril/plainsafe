@@ -6,6 +6,8 @@ import { explorerUrl } from '@/chains'
 import { Button } from '@/components/ui/button'
 import { planExecution } from '@/core/execution'
 import type { SafeTx } from '@/core/safe-tx'
+import type { Banner } from '@/core/safety-rules'
+import { approvalBlocked, CONFIRM_WORD } from '@/features/review/sign-actions'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
@@ -24,6 +26,11 @@ export function ExecutePanel(props: {
   signatures: readonly PackageSignature[]
   /** Owners who approved onchain; they count as signatures (SPEC §5.2). */
   approvedBy?: readonly Address[] | undefined
+  /**
+   * The review's state and typed confirmation. Executing with a pre-validated signature gives the
+   * connected owner's approval, so it waits for the same gate as Sign (SPEC §3.8).
+   */
+  review: { pending: boolean; banners?: readonly Banner[] | undefined; typed: string }
 }) {
   const { safe, tx } = props
   const connection = useConnection()
@@ -40,6 +47,9 @@ export function ExecutePanel(props: {
     executor: connection.address,
     approvedBy: props.approvedBy,
   })
+  // Only a new approval is gated: broadcasting enough existing signatures adds none.
+  const blocked =
+    plan.kind === 'ready' && plan.prevalidatedFor ? approvalBlocked(props.review) : undefined
   const explorer = (hash: Hex) => {
     const href = chain && explorerUrl(chain, 'tx', hash)
     return (
@@ -81,7 +91,9 @@ export function ExecutePanel(props: {
     )
   }
   if (state.kind === 'unconfirmed') {
-    const canResend = plan.kind === 'ready' && tx.nonce === safe.nonce && !!connection.address
+    // A resend that adds this owner's approval is gated like Execute
+    const canResend =
+      plan.kind === 'ready' && tx.nonce === safe.nonce && !!connection.address && !blocked
     return (
       <div className="flex flex-col items-end gap-2 text-right" data-testid="execute-panel">
         <p className="max-w-md text-sm text-destructive break-all" data-testid="execute-error">
@@ -149,6 +161,20 @@ export function ExecutePanel(props: {
           last signature by executing.
         </p>
       )}
+      {blocked === 'unconfirmed' && (
+        <p
+          className="max-w-md text-right text-sm text-muted-foreground"
+          data-testid="execute-confirm"
+        >
+          Executing also gives your approval. Type{' '}
+          <span className="font-mono font-semibold">{CONFIRM_WORD}</span> above to confirm first.
+        </p>
+      )}
+      {blocked === 'refused' && (
+        <p className="text-sm text-muted-foreground">
+          Signing is refused for this transaction, so you can't approve it by executing.
+        </p>
+      )}
       {!connection.address && (
         <p className="text-sm text-muted-foreground">
           Connect any wallet to pay the gas and execute.
@@ -162,14 +188,16 @@ export function ExecutePanel(props: {
       <Button
         size="lg"
         data-testid="execute"
-        disabled={!connection.address || isExecuting(state)}
+        disabled={!connection.address || isExecuting(state) || blocked !== undefined}
         onClick={() => execute.mutate({ tx, signatures: plan.signatures })}
       >
-        {state.kind === 'estimating'
-          ? 'Estimating gas…'
-          : state.kind === 'wallet'
-            ? 'Confirm in your wallet…'
-            : 'Execute'}
+        {blocked === 'checking'
+          ? 'Checking…'
+          : state.kind === 'estimating'
+            ? 'Estimating gas…'
+            : state.kind === 'wallet'
+              ? 'Confirm in your wallet…'
+              : 'Execute'}
       </Button>
     </div>
   )
