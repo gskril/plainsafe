@@ -1,34 +1,21 @@
-// Saving after the wallet signs (issue #29 and its review): owners that prune non-owner
-// signatures over the cap come from a fresh, verified read after the prompt, never the review's
-// snapshot; if that read fails, the stored record is left alone.
-import { Cause, Effect, Exit, Layer } from 'effect'
-import { type Address, type Hex, zeroAddress } from 'viem'
+// Saving after the wallet signs (issue #29 and its reviews): owners that prune non-owner
+// signatures over the cap come from a fresh read after the prompt, never the review's snapshot;
+// if that read fails, the stored record is left alone. The fresh read itself is tested in
+// src/features/safes/load-safe.test.ts.
+import { Effect, Either, Layer } from 'effect'
+import { type Address, zeroAddress } from 'viem'
 import { generatePrivateKey, type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { makePackage } from '@/core/package'
+import { describe, expect, it, vi } from 'vitest'
+import { makePackage, type VerifiedPackage, verifyPackage } from '@/core/package'
 import { type SafeTx, safeTxTypedData } from '@/core/safe-tx'
-import { RpcError } from '@/effect/errors'
-import { Rpc, type RpcApi } from '@/effect/rpc'
-import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { MAX_SIGNATURES, type PackageSignature, type SafeTxPackage } from '@/schemas/package'
+import type { Backend } from '@/storage/db'
 import { makeStorage, memoryBackend, Storage } from '@/storage/service'
+import { OwnersUnavailable, saveSignedWith } from './save-signed'
+import { listPackages, savePackage } from './store'
 
-const mocks = vi.hoisted(() => ({
-  load: undefined as unknown as () => Effect.Effect<unknown, unknown>,
-  loads: 0,
-}))
-vi.mock('@/features/safes/load-safe', () => ({
-  loadSafe: () =>
-    Effect.suspend(() => {
-      mocks.loads++
-      return mocks.load()
-    }),
-}))
-// Nothing here makes a request; the Rpc module only needs netguard to load
+// Nothing here makes a request; the Rpc module (via loadSafe) only needs netguard to load
 vi.mock('@/netguard', () => ({ netguard: {} }))
-
-const { OwnersUnavailable, saveSigned } = await import('./save-signed')
-const { listPackages, savePackage } = await import('./store')
 
 const CHAIN = 11155111
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
@@ -52,111 +39,125 @@ const sign = async (a: PrivateKeyAccount): Promise<PackageSignature> => ({
   kind: 'eip712',
   data: await a.signTypedData(safeTxTypedData(CHAIN, SAFE, tx)),
 })
+const strangers = (n: number) => Promise.all(Array.from({ length: n }, () => sign(account())))
 const pkgWith = (signatures: PackageSignature[]): SafeTxPackage =>
   makePackage({ chainId: CHAIN, safe: SAFE, safeVersion: '1.4.1', tx, signatures })
 
-const snapshot = (
-  owners: readonly Address[],
-  authenticity: SafeSnapshot['authenticity'] = {
-    status: 'verified',
-    version: '1.4.1',
-  } as SafeSnapshot['authenticity'],
-): SafeSnapshot => ({
-  chainId: CHAIN,
-  address: SAFE,
-  block: 200n,
-  authenticity,
-  singleton: zeroAddress,
-  owners,
-  balance: 0n,
-})
+/** Owners as the refresh would return them, counting how often it runs. */
+function ownersRead(result: () => Effect.Effect<readonly Address[], OwnersUnavailable>) {
+  const read: { calls: number; effect: Effect.Effect<readonly Address[], OwnersUnavailable> } = {
+    calls: 0,
+    effect: Effect.suspend(() => {
+      read.calls++
+      return result()
+    }),
+  }
+  return read
+}
 
 function setup() {
-  const layer = Layer.merge(
-    Layer.succeed(Storage, makeStorage(memoryBackend())),
-    Layer.succeed(Rpc, {} as RpcApi),
-  )
-  // Throws the tagged error itself, like the app's run (src/effect/run.ts)
-  const run = async <A, E>(eff: Effect.Effect<A, E, Storage | Rpc>) => {
-    const exit = await Effect.runPromiseExit(Effect.provide(eff, layer))
-    if (Exit.isSuccess(exit)) return exit.value
-    throw Cause.squash(exit.cause)
+  const memory = memoryBackend()
+  // Runs once, right after the next read, to stand in for a save made concurrently
+  let afterNextGet: (() => Promise<unknown>) | undefined
+  const backend: Backend = {
+    ...memory,
+    get: async (store, key) => {
+      const value = await memory.get(store, key)
+      const hook = afterNextGet
+      afterNextGet = undefined
+      if (hook) await hook()
+      return value
+    },
   }
+  const layer = Layer.mergeAll(Layer.succeed(Storage, makeStorage(backend)))
+  const run = <A, E>(eff: Effect.Effect<A, E, Storage>) =>
+    Effect.runPromise(Effect.provide(eff, layer))
+  /** A program's typed failure as a value, so tests can check its tag. */
+  const runEither = <A, E>(eff: Effect.Effect<A, E, Storage>) => run(Effect.either(eff))
   const stored = async () => {
     const { packages } = await run(listPackages(CHAIN, SAFE))
     return packages[0]?.verified.signatures.map((s) => s.signer).sort()
   }
-  return { run, stored }
+  const seed = async (signatures: PackageSignature[]) => {
+    const v = await verifyPackage(pkgWith(signatures))
+    if (Either.isLeft(v)) throw new Error(v.left._tag)
+    await run(savePackage(v.right, 'tx-service'))
+    return v.right
+  }
+  const onNextGet = (f: () => Promise<unknown>) => {
+    afterNextGet = f
+  }
+  return { run, runEither, stored, seed, onNextGet }
 }
 
 const a = account()
 const b = account()
 const c = account()
-
-/** A stored, pre-#21 record at the cap: B and C plus 98 non-owners. */
-async function seedPoisoned(run: ReturnType<typeof setup>['run']) {
-  const strangers = await Promise.all(
-    Array.from({ length: MAX_SIGNATURES - 2 }, () => sign(account())),
-  )
-  const signatures = [await sign(b), await sign(c), ...strangers]
-  const { verifyPackage } = await import('@/core/package')
-  const v = await verifyPackage(pkgWith(signatures))
-  if (v._tag === 'Left') throw new Error(v.left._tag)
-  await run(savePackage(v.right, 'tx-service'))
-  return v.right
-}
-
-beforeEach(() => {
-  mocks.loads = 0
-})
+const sorted = (...xs: PrivateKeyAccount[]) => xs.map((x) => x.address).sort()
 
 describe('saving after signing (SPEC §3.9)', () => {
   it("prunes with the owners read after the prompt, keeping a swapped-in owner's signature", async () => {
-    const { run, stored } = setup()
-    const poisoned = await seedPoisoned(run)
+    const { run, stored, seed } = setup()
+    // A pre-#21 record at the cap: B and C plus 98 non-owners
+    const poisoned = await seed([await sign(b), await sign(c), ...(await strangers(98))])
     // The review read owners {A, B}; while the prompt was open B was swapped for C
-    mocks.load = () => Effect.succeed(snapshot([a.address, c.address]))
-    const v = await run(saveSigned(poisoned.pkg, [await sign(a)], 'created'))
-    expect(mocks.loads).toBe(1)
-    expect(v.signatures.map((s) => s.signer).sort()).toEqual([a.address, c.address].sort())
-    expect(await stored()).toEqual([a.address, c.address].sort())
+    const owners = ownersRead(() => Effect.succeed([a.address, c.address]))
+    const v = await run(saveSignedWith(poisoned.pkg, [await sign(a)], 'created', owners.effect))
+    expect(owners.calls).toBe(1)
+    // What's returned is what was written, not the package as it was before pruning
+    expect(v.signatures.map((s) => s.signer).sort()).toEqual(sorted(a, c))
+    expect(await stored()).toEqual(sorted(a, c))
   }, 30_000)
 
   it('leaves the stored record untouched and fails when the owner refresh fails', async () => {
-    const { run, stored } = setup()
-    const poisoned = await seedPoisoned(run)
+    const { runEither, stored, seed } = setup()
+    await seed([await sign(b), await sign(c), ...(await strangers(98))])
     const before = await stored()
-    mocks.load = () => Effect.fail(new RpcError({ endpoint: 'rpc', message: 'timeout' }))
-    const draft = pkgWith([])
-    await expect(run(saveSigned(draft, [await sign(a)], 'created'))).rejects.toBeInstanceOf(
-      OwnersUnavailable,
+    const owners = ownersRead(() => Effect.fail(new OwnersUnavailable({ reason: 'timeout' })))
+    const result = await runEither(
+      saveSignedWith(pkgWith([]), [await sign(a)], 'created', owners.effect),
     )
-    expect(await stored()).toEqual(before)
+    expect(Either.isLeft(result) && result.left._tag).toBe('OwnersUnavailable')
     expect(before).toHaveLength(MAX_SIGNATURES)
-    expect(poisoned.signatures).toHaveLength(MAX_SIGNATURES)
+    expect(await stored()).toEqual(before)
   }, 30_000)
 
-  it("doesn't prune when the Safe no longer verifies", async () => {
-    const { run, stored } = setup()
-    await seedPoisoned(run)
+  it('fails, saving nothing, when the signer stopped being an owner during the prompt', async () => {
+    const { runEither, stored, seed } = setup()
+    await seed([await sign(c), ...(await strangers(99))])
     const before = await stored()
-    mocks.load = () =>
-      Effect.succeed(
-        snapshot([a.address, c.address], { status: 'unknown-proxy', codeHash: '0x00' as Hex }),
-      )
-    await expect(run(saveSigned(pkgWith([]), [await sign(a)], 'created'))).rejects.toMatchObject({
-      _tag: 'OwnersUnavailable',
+    // B signed, but the owners are now {A, C}: the merge would drop B's signature
+    const owners = ownersRead(() => Effect.succeed([a.address, c.address]))
+    const result = await runEither(
+      saveSignedWith(pkgWith([]), [await sign(b)], 'created', owners.effect),
+    )
+    expect(Either.isLeft(result) && result.left).toMatchObject({
+      _tag: 'SignerNotOwner',
+      signer: b.address,
     })
     expect(await stored()).toEqual(before)
   }, 30_000)
 
+  it('refreshes the owners and retries once when the record reaches the cap before the write', async () => {
+    const { run, stored, seed, onNextGet } = setup()
+    const poisoned: VerifiedPackage = await seed([await sign(b), ...(await strangers(98))])
+    // Right after the cap check reads 99 signatures, an import takes the record to 100
+    const extra = await verifyPackage(pkgWith([...(await strangers(1))]))
+    if (Either.isLeft(extra)) throw new Error(extra.left._tag)
+    onNextGet(() => run(savePackage(extra.right, 'imported')))
+    const owners = ownersRead(() => Effect.succeed([a.address, b.address]))
+    const v = await run(saveSignedWith(poisoned.pkg, [await sign(a)], 'created', owners.effect))
+    expect(owners.calls).toBe(1)
+    expect(v.signatures.map((s) => s.signer).sort()).toEqual(sorted(a, b))
+    expect(await stored()).toEqual(sorted(a, b))
+  }, 30_000)
+
   it("doesn't read owners when the merge stays under the cap", async () => {
     const { run, stored } = setup()
-    const first = await sign(b)
-    await run(saveSigned(pkgWith([]), [first], 'created'))
-    mocks.load = () => Effect.die('not used')
-    await run(saveSigned(pkgWith([]), [await sign(a)], 'created'))
-    expect(mocks.loads).toBe(0)
-    expect(await stored()).toEqual([a.address, b.address].sort())
+    const owners = ownersRead(() => Effect.succeed([]))
+    await run(saveSignedWith(pkgWith([]), [await sign(b)], 'created', owners.effect))
+    await run(saveSignedWith(pkgWith([]), [await sign(a)], 'created', owners.effect))
+    expect(owners.calls).toBe(0)
+    expect(await stored()).toEqual(sorted(a, b))
   })
 })

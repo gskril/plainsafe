@@ -29,6 +29,8 @@ export function describeError(error: unknown): string {
       return `Stored data is invalid and was not used: ${e.message}`
     case 'OwnersUnavailable':
       return `Couldn't confirm the Safe's current owners (${e.reason}), so nothing was saved. Try again.`
+    case 'SignerNotOwner':
+      return "You are no longer an owner of this Safe, so your signature wasn't saved."
     case 'UnsavablePackage':
       return `Couldn't save the transaction: ${e.message}`
     case 'TxServiceError':

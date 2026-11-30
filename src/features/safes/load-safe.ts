@@ -34,7 +34,12 @@ export interface SafeSnapshot {
   readonly balance: bigint
 }
 
-export const loadSafe = (chainId: number, rawAddress: Address) =>
+/** `sharedPin: false` reads at a block of its own, never one shared with other views (§8.4). */
+export const loadSafe = (
+  chainId: number,
+  rawAddress: Address,
+  { sharedPin = true }: { readonly sharedPin?: boolean } = {},
+) =>
   Effect.gen(function* () {
     const address = getAddress(rawAddress)
     const rpc = yield* Rpc
@@ -44,7 +49,7 @@ export const loadSafe = (chainId: number, rawAddress: Address) =>
     const chain = toViemChain(settings)
 
     // Pin one block; always the latest, so pins never age past what full nodes keep (§8.4).
-    const block = yield* pinBlock(chainId, client, endpoint)
+    const block = yield* pinBlock(chainId, client, endpoint, { share: sharedPin })
     const [proxyCode, slot0, balance, reads] = yield* rpcCall(endpoint, () =>
       Promise.all([
         client.getCode({ address, blockNumber: block }),

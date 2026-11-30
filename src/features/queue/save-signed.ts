@@ -1,5 +1,5 @@
 // Saving a package after the wallet signs it (SPEC §3.5, §3.9). The owners that prune non-owner
-// signatures over the cap are re-read at a fresh pinned block after the wallet prompt, never taken
+// signatures over the cap are re-read at a block of their own after the wallet prompt, never taken
 // from the review's snapshot: owners can change while the prompt is open, and a pruned signature
 // is gone for good.
 import { Data, Effect, Either, Option } from 'effect'
@@ -10,11 +10,16 @@ import { describeError } from '@/lib/errors'
 import { MAX_SIGNATURES, type PackageSignature, type SafeTxPackage } from '@/schemas/package'
 import { type PackageSource, packageKey, StoredPackage } from '@/schemas/stored-package'
 import { Storage } from '@/storage/service'
-import { savePackage } from './store'
+import { getPackage, savePackage } from './store'
 
 /** The Safe's current owners couldn't be confirmed, so nothing was saved (retryable). */
 export class OwnersUnavailable extends Data.TaggedError('OwnersUnavailable')<{
   readonly reason: string
+}> {}
+
+/** The wallet's signer isn't a current owner, so its signature would be dropped; nothing saved. */
+export class SignerNotOwner extends Data.TaggedError('SignerNotOwner')<{
+  readonly signer: Address
 }> {}
 
 /** Signing produced a package that doesn't verify; nothing was saved. */
@@ -31,9 +36,12 @@ const verify = (input: SafeTxPackage) =>
     }),
   )
 
-/** Owners at a fresh pinned block, only from a Safe that still verifies by code hash (§4.2). */
+/**
+ * Owners at a newly pinned block (never one shared with other views, §8.4), only from a Safe that
+ * still verifies by code hash (§4.2).
+ */
 export const freshOwners = (chainId: number, safe: Address) =>
-  loadSafe(chainId, safe).pipe(
+  loadSafe(chainId, safe, { sharedPin: false }).pipe(
     Effect.mapError((e) => new OwnersUnavailable({ reason: describeError(e) })),
     Effect.flatMap((s) =>
       s.authenticity.status !== 'verified'
@@ -45,8 +53,9 @@ export const freshOwners = (chainId: number, safe: Address) =>
   )
 
 /**
- * Merge `added` into `pkg` and the stored record of the same safeTxHash. `currentOwners` runs
- * only when that merge would go over the signature cap; if it fails, nothing is written.
+ * Merge `added` into `pkg` and the stored record of the same safeTxHash, and return the record as
+ * stored. `currentOwners` runs only when the merge would go over the signature cap: up front, or
+ * once more if the record grew past it before the write. If it fails, nothing is written.
  */
 export const saveSignedWith = <E, R>(
   pkg: SafeTxPackage,
@@ -58,16 +67,37 @@ export const saveSignedWith = <E, R>(
     const storage = yield* Storage
     const base = yield* verify(pkg)
     const key = packageKey(pkg.chainId, pkg.safe, base.hashes.safeTx)
+
+    const ownersOrFail = Effect.flatMap(currentOwners, (owners) => {
+      const set = new Set(owners.map((o) => o.toLowerCase()))
+      const outsider = added.find((s) => !set.has(s.signer.toLowerCase()))
+      return outsider
+        ? Effect.fail(new SignerNotOwner({ signer: outsider.signer }))
+        : Effect.succeed(owners)
+    })
+    const write = (owners: readonly Address[] | undefined) =>
+      Effect.flatMap(
+        verify({ ...pkg, signatures: mergeSignatures(pkg.signatures, added, owners) }),
+        (v) => savePackage(v, source, owners),
+      )
+
     const existing = yield* Effect.either(storage.get('packages', key, StoredPackage))
     const prev = existing._tag === 'Right' ? Option.getOrUndefined(existing.right) : undefined
     const total = mergeSignatures(
       prev?.package.signatures ?? [],
       mergeSignatures(pkg.signatures, added),
     ).length
-    const owners = total > MAX_SIGNATURES ? yield* currentOwners : undefined
-    const v = yield* verify({ ...pkg, signatures: mergeSignatures(pkg.signatures, added, owners) })
-    yield* savePackage(v, source, owners)
-    return v
+    if (total > MAX_SIGNATURES) yield* write(yield* ownersOrFail)
+    else {
+      // Another save can take the record over the cap between that read and this write; then
+      // refresh the owners and try once more against the record as it is now
+      const first = yield* Effect.either(write(undefined))
+      if (Either.isLeft(first)) {
+        if (first.left._tag !== 'InvalidRecord') return yield* Effect.fail(first.left)
+        yield* write(yield* ownersOrFail)
+      }
+    }
+    return (yield* getPackage(pkg.chainId, pkg.safe, base.hashes.safeTx)).verified
   })
 
 export const saveSigned = (

@@ -168,12 +168,18 @@ const recentPins = new Map<number, { readonly at: number; readonly block: Promis
  * Pin the block for a view (SPEC §8.4): the latest block, sanity-checked. Racing or
  * load-balanced RPCs can answer from a dead or lagging upstream (block 0, or far behind what we
  * already saw); that answer is treated as an RPC error, so it's retried rather than read from.
- * Views that load together (a Safe and its balances) share one pin.
+ * Views that load together (a Safe and its balances) share one pin. `share: false` always asks
+ * for a new block and leaves the shared pin alone, for a read that a destructive step depends on.
  */
-export const pinBlock = (chainId: number, client: PublicClient, endpoint: string) =>
+export const pinBlock = (
+  chainId: number,
+  client: PublicClient,
+  endpoint: string,
+  { share = true }: { readonly share?: boolean } = {},
+) =>
   rpcCall(endpoint, () => {
     const recent = recentPins.get(chainId)
-    if (recent && Date.now() - recent.at < PIN_SHARE_MS) return recent.block
+    if (share && recent && Date.now() - recent.at < PIN_SHARE_MS) return recent.block
     const block = (async () => {
       const n = await client.getBlockNumber({ cacheTime: 0 })
       const seen = highestBlock.get(chainId) ?? 0n
@@ -185,8 +191,12 @@ export const pinBlock = (chainId: number, client: PublicClient, endpoint: string
       if (n > seen) highestBlock.set(chainId, n)
       return n
     })()
-    recentPins.set(chainId, { at: Date.now(), block })
+    if (!share) return block
+    const pin = { at: Date.now(), block }
+    recentPins.set(chainId, pin)
     // A failed pin is never shared: the retry asks again
-    block.catch(() => recentPins.delete(chainId))
+    block.catch(() => {
+      if (recentPins.get(chainId) === pin) recentPins.delete(chainId)
+    })
     return block
   })
