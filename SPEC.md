@@ -624,7 +624,7 @@ These are computed from the decoded transaction and **never from descriptor text
 
 | Rule | Severity | Behavior |
 |---|---|---|
-| `operation = 1` (delegatecall) to anything other than a MultiSend or MultiSendCallOnly verified by code hash | 🔴 Red | "DELEGATECALL to an unknown contract can take over this Safe." You must type a confirmation before signing. |
+| `operation = 1` (delegatecall) to anything other than a MultiSend or MultiSendCallOnly verified by code hash **whose calldata decodes as a batch, with every call in it checked by these rules**. Batches are decoded one level deep, so a delegatecall to a verified MultiSend *inside* a batch (or to one whose calldata isn't a well-formed batch) stays opaque and is flagged too | 🔴 Red | "DELEGATECALL to an unknown contract can take over this Safe" (for an opaque MultiSend: "DELEGATECALL to a MultiSend whose calls are not checked"). You must type a confirmation before signing. |
 | Changes owners, threshold, modules, guard or fallback handler | 🟠 Orange | A before → after view of owners and threshold |
 | Calldata that can't be decoded | 🟡 Yellow | "Unverified: raw calldata"; the button reads **Sign unverified transaction** |
 | Non-zero `gasPrice`, a `gasToken`, or a `refundReceiver` | 🟡 Yellow | Explains how gas refunds can drain funds |
