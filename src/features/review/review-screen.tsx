@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import type { Address } from 'viem'
 import { AddressView } from '@/components/address'
 import { TooltipButton } from '@/components/tooltip-button'
+import { Button } from '@/components/ui/button'
 import { describeCall, tokenLookup } from '@/core/describe'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
 import type { Banner } from '@/core/safety-rules'
@@ -47,7 +48,8 @@ export function ReviewScreen(props: {
 }) {
   const { chainId, safeAddress, tx } = props
   const chain = useChain(chainId)
-  const { safe, inspection, analysis, remoteErrors } = useTxAnalysis(chainId, safeAddress, tx)
+  const { safe, inspection, innerFailures, retryInspection, analysis, remoteErrors } =
+    useTxAnalysis(chainId, safeAddress, tx)
   const hashes = safeTxHashes(chainId, safeAddress, tx)
   const clear = useClearSigning(chainId, safe.data, tx, hashes.safeTx)
   const simulation = useSimulation(chainId, safe.data, tx, hashes.safeTx)
@@ -110,8 +112,31 @@ export function ReviewScreen(props: {
 
       {/* 4. Safety banners come first so they can't be missed */}
       {analysis.banners && <SafetyBanners banners={analysis.banners} />}
-      {inspection.error && (
-        <p className="text-sm text-destructive">{describeError(inspection.error)}</p>
+      {(inspection.error || innerFailures.length > 0) && (
+        <div className="flex flex-col items-start gap-1 text-sm" data-testid="inspection-error">
+          {inspection.error && (
+            <p className="text-destructive">
+              Couldn't inspect the target contract: {describeError(inspection.error)}
+            </p>
+          )}
+          {innerFailures.map((f) => (
+            <p key={f.address} className="text-destructive">
+              Couldn't inspect <span className="font-mono break-all">{f.address}</span>, called in
+              this batch: {describeError(f.error)}
+            </p>
+          ))}
+          <p className="text-muted-foreground">
+            The safety checks can't finish without it, so signing waits until it's read.
+          </p>
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={retryInspection}
+            disabled={inspection.isFetching}
+          >
+            <RefreshCw /> Try again
+          </Button>
+        </div>
       )}
       {remoteErrors.map((e) => (
         <p key={e.message} className="text-sm text-muted-foreground">

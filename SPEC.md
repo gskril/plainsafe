@@ -617,6 +617,7 @@ whatsabi (MIT, one dependency: `ox`) is used in the builder, the review screen, 
   - "Target has no code (an EOA)" when `data ≠ 0x`.
   - "Function `0x…` is not in the target's bytecode," from `selectorsFromBytecode` with proxies followed.
   - "Target is an upgradeable proxy → implementation `0x…`."
+  - **If a target can't be inspected** (the RPC request fails), these checks can't run, so the review doesn't finish: it says which address it couldn't inspect, offers **Try again**, and signing waits. This holds for every call in a MultiSend batch as well as the transaction's own target; a batch isn't decoded until all its call targets are read, so no call is shown without its checks.
 - **Following proxies** to the implementation, so Sourcify (when enabled) returns the implementation's ABI.
   - **A proxy pattern whatsabi can't follow** leaves it at the target with no selectors at all (whatsabi 0.29). The Safe ProxyFactory is one: its bytecode embeds GnosisSafeProxy's creation code, and its slot 0 is empty. Without a fallback, every call to it would count as "not in the bytecode" and be filtered out, even with Sourcify's verified ABI.
   - So when whatsabi returns no function selectors, they're read from the jump table of the contract it stopped at (`selectorsFromBytecode` on that contract's own code). A target whatsabi stayed at is not reported as a proxy.

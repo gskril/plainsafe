@@ -33,7 +33,9 @@ export function useCallDecoding(chainId: number, safe: Address, tx: SafeTx) {
   )
   return {
     ...call,
-    decoded: call.decoded ?? (call.inspection.isError ? offline : undefined),
+    decoded:
+      call.decoded ??
+      (call.inspection.isError || call.innerFailures.length > 0 ? offline : undefined),
     offline,
   }
 }
