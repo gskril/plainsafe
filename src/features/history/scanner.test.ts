@@ -1,19 +1,36 @@
-import { Effect, Layer } from 'effect'
-import { type Address, encodeAbiParameters, encodeEventTopics, type Hex, zeroAddress } from 'viem'
+import { memoryStorage } from 'reverse-evm-indexer'
+import {
+  type Address,
+  createClient,
+  custom,
+  encodeAbiParameters,
+  encodeEventTopics,
+  encodeFunctionResult,
+  type Hex,
+  pad,
+  parseAbi,
+  toHex,
+  zeroAddress,
+} from 'viem'
 import { describe, expect, it } from 'vitest'
 import { safeEventsV141 } from '@/core/history'
-import { HistoryCheckpoint, HistoryEvent, historyEventPrefix, historyKey } from '@/schemas/history'
-import { makeStorage, memoryBackend, Storage } from '@/storage/service'
-import { type HistoryClient, type HistoryLog, scanHistory } from './scanner'
+import { type HistoryTarget, readHistory, scanHistory } from './scanner'
 
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 /** A block's timestamp on the fake chain. */
 const timeOf = (block: bigint) => 1_700_000_000n + block * 12n
-const hash = (n: number) => `0x${n.toString(16).padStart(64, '0')}` as Hex
-const execution = (block: bigint, n: number): HistoryLog => ({
-  blockNumber: block,
+const hash = (n: number | bigint) => pad(toHex(n), { size: 32 })
+
+interface FakeLog {
+  block: bigint
+  logIndex: number
+  topics: Hex[]
+  data: Hex
+}
+
+const execution = (block: bigint, n: number): FakeLog => ({
+  block,
   logIndex: 0,
-  transactionHash: hash(1000 + n),
   topics: encodeEventTopics({
     abi: safeEventsV141,
     eventName: 'ExecutionSuccess',
@@ -21,10 +38,9 @@ const execution = (block: bigint, n: number): HistoryLog => ({
   }) as Hex[],
   data: encodeAbiParameters([{ type: 'uint256' }], [0n]),
 })
-const setupLog = (block: bigint): HistoryLog => ({
-  blockNumber: block,
+const setupLog = (block: bigint): FakeLog => ({
+  block,
   logIndex: 1,
-  transactionHash: hash(999),
   topics: encodeEventTopics({
     abi: safeEventsV141,
     eventName: 'SafeSetup',
@@ -36,8 +52,13 @@ const setupLog = (block: bigint): HistoryLog => ({
   ),
 })
 
-/** A chain with a Safe created at block 1000 and an RPC that refuses ranges over 3,000 blocks. */
-function fakeChain(opts: { refuse?: boolean; flaky?: boolean } = {}) {
+const nonceAbi = parseAbi(['function nonce() view returns (uint256)'])
+
+/**
+ * A chain with a Safe created at block 1000, behind a viem client whose RPC refuses getLogs
+ * ranges over 3,000 blocks.
+ */
+function fakeChain(opts: { refuse?: boolean } = {}) {
   const state = {
     latest: 9_600n,
     finalized: 9_500n,
@@ -49,239 +70,128 @@ function fakeChain(opts: { refuse?: boolean; flaky?: boolean } = {}) {
       execution(9_000n, 3),
       execution(9_550n, 4),
     ],
-    calls: [] as [bigint, bigint][],
-    headers: [] as bigint[],
+    ranges: [] as [bigint, bigint][],
   }
-  const client: HistoryClient = {
-    latestBlock: async () => state.latest,
-    finalizedBlock: async () => state.finalized,
-    nonce: async () => state.nonce,
-    blockTimestamp: async (block) => {
-      state.headers.push(block)
-      return timeOf(block)
-    },
-    getLogs: async ({ fromBlock, toBlock }) => {
-      state.calls.push([fromBlock, toBlock])
-      if (opts.refuse) throw new Error('4444 pruned history unavailable')
-      // The first two calls fail, the way MEV Blocker's getLogs does at times
-      if (opts.flaky && state.calls.length <= 2) throw new Error('service temporarily unavailable')
-      if (toBlock - fromBlock + 1n > 3_000n) throw new Error('query exceeds max block range 3000')
-      return state.logs.filter(
-        (l) => l.blockNumber !== null && l.blockNumber >= fromBlock && l.blockNumber <= toBlock,
-      )
-    },
+  const block = (n: bigint) => ({
+    number: toHex(n),
+    hash: hash(n),
+    parentHash: hash(n - 1n),
+    timestamp: toHex(timeOf(n)),
+    nonce: '0x0000000000000000',
+    sha3Uncles: hash(0),
+    logsBloom: pad('0x0', { size: 256 }),
+    transactionsRoot: hash(0),
+    stateRoot: hash(0),
+    receiptsRoot: hash(0),
+    miner: zeroAddress,
+    difficulty: '0x0',
+    totalDifficulty: '0x0',
+    extraData: '0x',
+    size: '0x0',
+    gasLimit: '0x0',
+    gasUsed: '0x0',
+    transactions: [],
+    uncles: [],
+  })
+  const request = async ({ method, params = [] }: { method: string; params?: unknown[] }) => {
+    switch (method) {
+      case 'eth_blockNumber':
+        return toHex(state.latest)
+      case 'eth_getBlockByNumber': {
+        const tag = params[0] as string
+        if (tag === 'finalized') return block(state.finalized)
+        if (tag === 'latest') return block(state.latest)
+        return block(BigInt(tag))
+      }
+      case 'eth_call':
+        return encodeFunctionResult({ abi: nonceAbi, functionName: 'nonce', result: state.nonce })
+      case 'eth_getLogs': {
+        const [f] = params as [{ fromBlock: Hex; toBlock: Hex }]
+        const from = BigInt(f.fromBlock)
+        const to = BigInt(f.toBlock)
+        state.ranges.push([from, to])
+        if (opts.refuse) throw { code: -32000, message: '4444 pruned history unavailable' }
+        if (to - from + 1n > 3_000n)
+          throw { code: -32602, message: 'query exceeds max block range 3000' }
+        return state.logs
+          .filter((l) => l.block >= from && l.block <= to)
+          .map((l) => ({
+            address: SAFE,
+            topics: l.topics,
+            data: l.data,
+            blockNumber: toHex(l.block),
+            blockHash: hash(l.block),
+            logIndex: toHex(l.logIndex),
+            transactionHash: hash(l.block * 1000n + BigInt(l.logIndex)),
+            transactionIndex: '0x2',
+            removed: false,
+          }))
+      }
+      default:
+        throw { code: -32601, message: `method ${method} not found` }
+    }
   }
+  const client = createClient({ transport: custom({ request }, { retryCount: 0 }) })
   return { state, client }
 }
 
-function setup() {
-  const backend = memoryBackend()
-  const layer = Layer.succeed(Storage, makeStorage(backend))
-  const run = <A, E>(eff: Effect.Effect<A, E, Storage>) =>
-    Effect.runPromise(Effect.provide(eff, layer))
-  return { run }
-}
-const target = { chainId: 1, safe: SAFE, version: '1.4.1', floor: 500n, rpcUrl: 'https://rpc' }
+const setup = () => ({ storage: memoryStorage() })
+
+const target: HistoryTarget = { chainId: 1, safe: SAFE, version: '1.4.1', floor: 500n }
 const ignore = () => {}
-const stored = (run: ReturnType<typeof setup>['run']) =>
-  run(
-    Effect.gen(function* () {
-      const s = yield* Storage
-      const events = yield* s.getAllWithPrefix(
-        'history_events',
-        historyEventPrefix(1, SAFE),
-        HistoryEvent,
-      )
-      const cp = yield* s.get('history_checkpoints', historyKey(1, SAFE), HistoryCheckpoint)
-      return {
-        events: events.records.map((r) => `${r.value.blockNumber}:${r.value.name}`),
-        timestamps: events.records.map((r) => r.value.timestamp),
-        cp,
-      }
-    }),
-  )
+// No cross-test locking: each test has its own storage
+const scan = (
+  client: ReturnType<typeof fakeChain>['client'],
+  storage: ReturnType<typeof memoryStorage>,
+  more: Partial<Parameters<typeof scanHistory>[0]> = {},
+) => scanHistory({ client, target, storage, onProgress: ignore, locks: null, ...more })
+const names = (events: readonly { blockNumber: string; name: string }[]) =>
+  events.map((e) => `${e.blockNumber}:${e.name}`)
 
-describe('history scanner (SPEC §11)', () => {
-  it('scans back to the creation, halving on range errors, with the tip kept apart', async () => {
-    const { run } = setup()
+describe('history scan (SPEC §11)', () => {
+  it('scans back to the creation and stops there, with the tip window unsaved', async () => {
+    const { storage } = setup()
     const { client, state } = fakeChain()
-    const result = await run(scanHistory(client, target, ignore))
+    const result = await scan(client, storage)
     expect(result).toMatchObject({ status: 'complete', executions: 4, onchainNonce: 4n })
-    const { events, cp } = await stored(run)
-    expect(events).toEqual([
-      '1000:SafeSetup',
-      '2000:ExecutionSuccess',
-      '5000:ExecutionSuccess',
+    expect(names(result.events)).toEqual([
+      '9550:ExecutionSuccess',
       '9000:ExecutionSuccess',
+      '5000:ExecutionSuccess',
+      '2000:ExecutionSuccess',
+      '1000:SafeSetup',
     ])
-    expect(cp._tag === 'Some' && cp.value.tip.map((e) => e.blockNumber)).toEqual(['9550'])
-    // The tip window is read first. Then the first backward attempt (100,000 blocks) was too
-    // large; every accepted range was at most 3,000
-    expect(state.calls.slice(0, 2)).toEqual([
-      [9_501n, 9_600n],
-      [500n, 9_500n],
-    ])
-    expect(state.calls.every(([f, t]) => t >= f)).toBe(true)
+    // The tip window (above the finalized block) isn't stored
+    const saved = await readHistory(target, storage)
+    expect(names(saved.events)).not.toContain('9550:ExecutionSuccess')
+    expect(saved.events).toHaveLength(4)
+    // Every accepted range was at most 3,000 blocks, and the scan stopped at the creation:
+    // nothing wholly below block 1,000 was read
+    expect(state.ranges.every(([f, t]) => t >= f)).toBe(true)
+    expect(state.ranges.some(([, t]) => t < 1_000n)).toBe(false)
   })
 
-  it('resumes after being stopped without re-reading what it stored', async () => {
-    const { run } = setup()
+  it('is incomplete when the executions found are fewer than the nonce', async () => {
+    const { storage } = setup()
     const { client, state } = fakeChain()
-    // Stopped right after its first chunk is committed, the way terminating the worker stops it
-    const stop = () => {
-      throw new Error('terminated')
-    }
-    await expect(run(scanHistory(client, target, stop))).rejects.toThrow('terminated')
-    const { cp } = await stored(run)
-    const scannedDownTo = BigInt(cp._tag === 'Some' ? (cp.value.scannedDownTo ?? '0') : '0')
-    expect(scannedDownTo).toBeGreaterThan(target.floor)
-    state.calls = []
-    const second = await run(scanHistory(client, target, ignore))
-    expect(second.status).toBe('complete')
-    const backward = state.calls.filter(([, t]) => t <= state.finalized)
-    expect(backward.every(([, t]) => t < scannedDownTo)).toBe(true)
-  })
-
-  it('catches up forward on the next run', async () => {
-    const { run } = setup()
-    const { client, state } = fakeChain()
-    await run(scanHistory(client, target, ignore))
-    state.logs.push(execution(9_700n, 5))
-    state.finalized = 9_800n
-    state.latest = 9_900n
     state.nonce = 5n
-    const counts: number[] = []
-    const r = await run(scanHistory(client, target, (p) => counts.push(p.executions)))
-    expect(r).toMatchObject({ status: 'complete', executions: 5 })
-    // 9,550 moves from the tip to the stored events, and is never counted twice
-    expect(Math.max(...counts)).toBe(5)
-    const { events } = await stored(run)
-    expect(events).toContain('9550:ExecutionSuccess')
-    expect(events).toContain('9700:ExecutionSuccess')
-  })
-
-  it("doesn't scan back at all for a Safe created above the finalized block", async () => {
-    // A new Safe (0xdA1c…D3F9 on Sepolia): SafeSetup at 11,787,498, finalized at 11,787,454,
-    // nonce 0. Below the creation there's nothing to find, down to the floor 7.9M blocks away.
-    const { run } = setup()
-    const { client, state } = fakeChain()
-    state.latest = 11_787_526n
-    state.finalized = 11_787_454n
-    state.nonce = 0n
-    state.logs = [setupLog(11_787_498n)]
-    const r = await run(scanHistory(client, { ...target, floor: 3_921_533n }, ignore))
-    expect(r).toMatchObject({ status: 'complete', executions: 0, onchainNonce: 0n })
-    expect(state.calls).toEqual([[11_787_455n, 11_787_526n]])
-  })
-
-  it('counts a creation found by the forward catch-up', async () => {
-    // A scan that started while the creation was above the finalized block and walked past it
-    const { run } = setup()
-    const { client, state } = fakeChain()
-    state.logs = [setupLog(9_550n)]
-    state.nonce = 0n
-    await run(
-      Effect.flatMap(Storage, (s) =>
-        s.put('history_checkpoints', historyKey(1, SAFE), HistoryCheckpoint, {
-          chainId: 1,
-          safe: SAFE,
-          version: '1.4.1',
-          enabled: true,
-          floor: '500',
-          rpcUrl: 'https://rpc',
-          finalizedHead: '9500',
-          scannedDownTo: '5000',
-          chunkSize: '3000',
-          setupFound: false,
-          status: 'scanning',
-          tip: [],
-          updatedAt: new Date().toISOString(),
-        }),
-      ),
-    )
-    state.finalized = 9_700n
-    state.latest = 9_800n
-    const r = await run(scanHistory(client, target, ignore))
-    expect(r.status).toBe('complete')
-    // Nothing below the old head was read again
-    expect(state.calls.every(([f]) => f > 9_500n)).toBe(true)
+    const r = await scan(client, storage)
+    expect(r).toMatchObject({ status: 'incomplete', executions: 4, onchainNonce: 5n })
+    expect(r.reason).toBe("Found 4 executions, but the Safe's nonce is 5.")
   })
 
   it('is incomplete when the floor is reached without the creation', async () => {
-    const { run } = setup()
+    const { storage } = setup()
     const { client } = fakeChain()
-    const r = await run(scanHistory(client, { ...target, floor: 1_500n }, ignore))
+    const r = await scan(client, storage, { target: { ...target, floor: 1_500n } })
     expect(r.status).toBe('incomplete')
+    expect(r.reason).toMatch(/reached the Safe version's deploy block/)
   })
 
-  it('retries temporary errors instead of giving up', async () => {
-    const { run } = setup()
-    const { client } = fakeChain({ flaky: true })
-    const r = await run(scanHistory(client, target, ignore))
-    expect(r.status).toBe('complete')
-  }, 10_000)
-
-  it('dates events from the log when the node sends the timestamp, else from the header', async () => {
-    const { run } = setup()
-    const { client, state } = fakeChain()
-    // This node includes blockTimestamp for one of the logs only
-    state.logs = state.logs.map((l) =>
-      l.blockNumber === 5_000n ? { ...l, blockTimestamp: timeOf(5_000n) } : l,
-    )
-    await run(scanHistory(client, target, ignore))
-    const { timestamps, cp } = await stored(run)
-    expect(timestamps).toEqual([1_000n, 2_000n, 5_000n, 9_000n].map((b) => timeOf(b).toString()))
-    expect(cp._tag === 'Some' && cp.value.tip[0]?.timestamp).toBe(timeOf(9_550n).toString())
-    // One header read per block without a timestamp, none for 5,000
-    expect([...state.headers].sort()).toEqual([1_000n, 2_000n, 9_000n, 9_550n].sort())
-  })
-
-  it('dates events stored before timestamps were kept', async () => {
-    const { run } = setup()
-    const { client, state } = fakeChain()
-    await run(scanHistory(client, target, ignore))
-    // Strip the timestamps, as a history stored by an earlier version would be
-    await run(
-      Effect.gen(function* () {
-        const s = yield* Storage
-        const all = yield* s.getAllWithPrefix(
-          'history_events',
-          historyEventPrefix(1, SAFE),
-          HistoryEvent,
-        )
-        for (const r of all.records) {
-          const { timestamp: _, ...old } = r.value
-          yield* s.put('history_events', r.key, HistoryEvent, old)
-        }
-      }),
-    )
-    expect((await stored(run)).timestamps.every((t) => t === undefined)).toBe(true)
-    state.headers = []
-    const r = await run(scanHistory(client, target, ignore))
-    expect(r.status).toBe('complete')
-    expect((await stored(run)).timestamps).toEqual(
-      [1_000n, 2_000n, 5_000n, 9_000n].map((b) => timeOf(b).toString()),
-    )
-  })
-
-  it('keeps an event undated when its header cannot be read', async () => {
-    const { run } = setup()
-    const { client } = fakeChain()
-    const r = await run(
-      scanHistory(
-        { ...client, blockTimestamp: async () => Promise.reject(new Error('method not found')) },
-        target,
-        ignore,
-      ),
-    )
-    expect(r.status).toBe('complete')
-    expect((await stored(run)).timestamps.every((t) => t === undefined)).toBe(true)
-  })
-
-  it('is unavailable when the RPC refuses historical logs', async () => {
-    const { run } = setup()
+  it('is unavailable, with a readable reason, when the RPC refuses historical logs', async () => {
+    const { storage } = setup()
     const { client } = fakeChain({ refuse: true })
-    const r = await run(scanHistory(client, target, ignore))
+    const r = await scan(client, storage)
     expect(r.status).toBe('unavailable')
     expect(r.reason).toMatch(/doesn't serve historical logs/)
   })

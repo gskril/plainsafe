@@ -1,16 +1,16 @@
-// Settings → Onchain history (SPEC §3.12, §11, P1): which Safes have it on, and their state.
+// Settings → Onchain history (SPEC §3.12, §11, P1): which Safes have it on.
 import { Link } from 'wouter'
 import { Button } from '@/components/ui/button'
 import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
-import { useHistoryCheckpoints, useTurnOffHistory } from '@/queries/history'
+import { useHistorySafes, useTurnOffHistory } from '@/queries/history'
 import { useChainName } from '@/queries/settings'
 
 export function HistorySettings() {
-  const list = useHistoryCheckpoints()
+  const list = useHistorySafes()
   const turnOff = useTurnOffHistory()
   const chainName = useChainName()
-  const on = (list.data ?? []).filter((c) => c.enabled)
+  const on = list.data ?? []
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-lg font-semibold">Onchain history</h2>
@@ -31,14 +31,12 @@ export function HistorySettings() {
               >
                 {shortAddress(c.safe)}
               </Link>
-              <span className="text-muted-foreground">
-                {chainName(c.chainId)} · {c.status ?? 'scanning'}
-              </span>
+              <span className="text-muted-foreground">{chainName(c.chainId)}</span>
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={turnOff.isPending}
-                onClick={() => turnOff.mutate({ chainId: c.chainId, safe: c.safe })}
+                onClick={() => turnOff.mutate(c)}
               >
                 Turn off
               </Button>

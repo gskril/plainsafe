@@ -785,7 +785,7 @@ Everything runs over RPC, with no third-party simulators.
 | Clear signing | `@ethereum-sourcify/clear-signing` with a bundled registry copy |
 | Tests | Vitest |
 | Storage | IndexedDB through `idb`, behind the Effect `Storage` service; no `localStorage` (§9.5) |
-| History (P1) | Our own backwards log scanner in a dedicated Web Worker, stored in IndexedDB (§11) |
+| History (P1) | [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (a GitHub dependency pinned to a commit) in a dedicated Web Worker, stored in the library's own IndexedDB database (§9.5, §11) |
 
 ### 9.2 Layers
 
@@ -858,8 +858,8 @@ All keys come from one factory, `src/queries/keys.ts`:
 ['swap-build', chainId, safe, plan]
 ['tx-service', chainId, safe, onchainNonce]   // a pull from the Safe Transaction Service (§3.15)
 ['signatures', selector]
-['history', chainId, safe, 'checkpoint' | 'events']
-['history', 'all']                  // every Safe's checkpoint (Settings → Onchain history)
+['history', chainId, safe, 'record' | 'events']
+['history', 'all']                  // every Safe with history on (Settings → Onchain history)
 ['history-tx', chainId, txHash]      // the transaction that ran an execution (§11)
 ['executed-signers', safeTxHash, signatures]   // pure: signers recovered from an execution
 ['share-payload', safeTxHash, signers]         // pure: a package's link payload
@@ -886,7 +886,7 @@ src/
     setup/  safes/  builder/  review/  share/  queue/  verify/
     balances/  settings/  network-log/
     tx-service/            # the opt-in Safe Transaction Service bridge (§3.15)
-    history/               # local history now; history.worker.ts + scanner later (§11)
+    history/               # local history; onchain history: history.worker.ts, the scan on reverse-evm-indexer (§11)
   components/ui/           # shadcn
   generated/               # safe-deployments code hashes, clear-signing copy, bundled ABIs, default token list
 scripts/
@@ -954,6 +954,7 @@ Routing is wouter with hash routing (`useHashLocation`), so every route lives af
 
 **Implementation:**
 - **Database:** one IndexedDB database, `plainsafe`, with **one object store per domain**. The `idb` library (a very small promise wrapper) sits behind the Effect `Storage` service.
+- **The one exception:** reverse-evm-indexer keeps the onchain history scan (§11), a rebuildable cache, in its own database, `plainsafe-history`. Only the library touches it; which Safes have history on stays in `plainsafe`.
 - **Validation:** every record is **decoded with Effect Schema when read**. Invalid records are set aside and reported, never silently used.
 - **Upgrades:** the database version is bumped for each schema change, with an explicit migration function.
 
@@ -968,7 +969,7 @@ Routing is wouter with hash routing (`useHashLocation`), so every route lives af
 | `abis` | `chainId:implementationCodeHash` | §7.3 |
 | `cache_descriptors` | SHA-256 | rebuildable |
 | `cache_rpc_caps` | RPC URL | created in database v1 but **unused**: RPC support is remembered in memory for the session (§7.5) |
-| `history_events`, `history_checkpoints` | `chainId:safe:block:logIndex` / `chainId:safe` | P1, §11 |
+| `history_safes` | `chainId:safe` | P1, §11: which Safes have history on. Database v3 replaced v2's `history_events` and `history_checkpoints` |
 
 - **Keeping data:** after setup, call `navigator.storage.persist()`, which makes it less likely the browser clears data under storage pressure.
 - **Back up** exports the user-data stores as one JSON file. **Restore** validates the file, shows counts, replaces settings, and **merges packages by safeTxHash**.
@@ -1032,7 +1033,7 @@ This follows the approach in [gskril/evm-portfolio](https://github.com/gskril/ev
   - On **Sepolia and other chains**, the default (evm.stupidtech.net) returned historical logs when tested, but it races random upstreams and allows 60 requests per minute, so a long scan will be slow and the completeness checks matter even more. Using your own RPC is recommended.
 - **What it needs from the RPC:**
   - **Logs** back to the Safe's creation, plus **block bodies or transaction lookups** for decoding L1 details.
-  - **Block timestamps,** to date each event. Many nodes include `blockTimestamp` in each log (MEV Blocker does), which costs nothing. Otherwise the scanner reads one block header per block with events, with two short retries; a header that can't be read leaves the event undated rather than stalling the scan. Events stored before timestamps were kept (2026-09-26) are dated once, 50 at a time, the next time the scanner runs.
+  - **Block timestamps,** to date each event. Many nodes include `blockTimestamp` in each log (MEV Blocker does), which costs nothing. Otherwise the scanner reads one block header per block with events (`timestamps: true`), with three tries; a header that can't be read leaves the event undated rather than stalling the scan.
   - **Historical state (archive) is *not* needed.** The owner set at any point can be rebuilt from `SafeSetup`, `AddedOwner` and `RemovedOwner` logs.
 - **An empty result doesn't mean "no events."** Nodes that prune receipts can return `[]` for ranges they no longer hold, with no error. A self-hosted node tested on 2026-09-24 kept logs for only about 44,500 blocks (about 6 days) and returned empty arrays beyond that. So the check is whether the history is **complete**, not whether the RPC is reachable.
 - **Completeness checks,** run whenever a scan stops:
@@ -1051,38 +1052,47 @@ This follows the approach in [gskril/evm-portfolio](https://github.com/gskril/ev
   | drpc free plan | 10,000-block ranges |
   | a pruned self-hosted node | about 6 days, then silently empty |
 
-#### The scanner: our own, walking backwards from the tip
+#### The scanner: reverse-evm-indexer, walking backwards from the tip
 
-We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). It only scans *forward* from a start block, and its strengths (reorg handling and polling at the tip) aren't needed with the finality approach below. So the scanner is our own, about 150 lines of Effect.
+We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). It only scans *forward* from a start block, and its strengths (reorg handling and polling at the tip) aren't needed with the finality approach below. So we wrote our own scanner, and later extracted it as [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (same author, agreed 2026-11-30). It ships TypeScript source, is pinned to a commit in `package.json` and `bun.lock`, and depends only on viem. It does the scanning; Plain Safe supplies what's specific to Safes (`src/features/history/scanner.ts`):
+
+- every log the Safe's address emits, decoded by `decodeSafeLog` in the indexer's `map` (logs it doesn't know are skipped)
+- `stopWhen`: the Safe's `SafeSetup`
+- the floor, as a block number
+- `timestamps: true`
+- the completeness checks, once a scan ends
 
 - **Why backwards:**
   - **No start-block guess.** The scan stops when the Safe's `SafeSetup` event (its creation) turns up. A forward scan would have to start at the singleton's deploy block, for example about three years of empty ranges for a 2024 Safe on the 1.3.0 singleton.
   - **Recent activity first,** which is what people look at. It also allows "load more" paging.
   - **Progress is known.** The onchain nonce says how many executions exist, so the UI can show "12 of 40 transactions loaded."
 - **Floor:** the block where that Safe version's singleton was deployed, bundled for Mainnet and Sepolia by the gen script (0 on custom chains). Reaching the floor without finding `SafeSetup` means the history is incomplete.
-- **Chunk sizes:**
-  - Start at 100,000 blocks.
-  - **Range errors** ("max block range", "ranges over N", "limited to N blocks") halve the chunk until it works. If even a 1-block chunk fails, the RPC counts as refusing.
-  - Each success doubles the chunk, up to 1,000,000.
-  - **Timeouts, 429s and other temporary errors** retry with exponential backoff (Effect `retry` with `Schedule.exponential`, capped at 8 s, up to 8 retries, about a minute). Public RPCs fail intermittently: MEV Blocker's `eth_getLogs` failed about 4 calls in 10 at times.
-  - The working chunk size is remembered per RPC URL.
-- **When the scan stops:** `SafeSetup` found (complete), the floor reached (incomplete), the RPC refuses (unavailable), or the user cancels.
+- **Which scan:** the indexer's `id` is `plainsafe:history:<chainId>:<safe>`, and its `version` is `HISTORY_FORMAT` (1), bumped whenever a log would be stored differently. A higher `version` scans again from scratch, and the old copy is deleted once the new scan completes.
+- **Chunk sizes** (the library's):
+  - Start at 1,000,000 blocks.
+  - **Range errors** ("max block range", "ranges over N", "limited to N blocks") shrink the chunk tenfold (1M, 100k, 10k…), or straight to the limit the RPC names in its error. If even a 1-block chunk fails, the RPC counts as refusing.
+  - **Timeouts, 429s and other temporary errors** are retried 1 s, 2 s, 4 s, then 8 s apart, up to 8 attempts (about a minute). Public RPCs fail intermittently: MEV Blocker's `eth_getLogs` failed about 4 calls in 10 at times.
+  - The working chunk size is remembered per RPC, keyed by a hash of its URL.
+- **When the scan stops:** `SafeSetup` found, the floor reached, the RPC refuses or keeps failing (unavailable, with the library's message), or the user cancels.
+- **Completeness:** when a scan ends, the worker checks it (above) against the Safe's onchain nonce, read alongside the scan: complete, incomplete (with the reason) or unavailable.
 - **Finality:**
-  - The backwards scan starts at the **`finalized`** block.
-  - Blocks above it, the tip window (about 64–96 blocks on Mainnet), are **re-fetched in full on every refresh** and stored separately. Reorgs need no bookkeeping.
-  - **The tip window is read before the backwards scan.** A Safe created in the last few minutes has its `SafeSetup` there, above the finalized block, and nothing below it, so the backwards scan doesn't start. A Safe is set up only once and finalized blocks don't change, so this counts as found for good.
-- **Later updates:** scan forward from the stored finalized block to the new one (a small range), then re-fetch the tip window. A `SafeSetup` found going forward also counts as found. Without that, a Safe created above the finalized block walks back to the floor.
+  - The backwards scan starts at the **`finalized`** block. An RPC without the `finalized` tag is treated as final 96 blocks behind the tip.
+  - Blocks above it, the tip window (about 64–96 blocks on Mainnet), are **re-fetched in full on every run and never stored**. Reorgs need no bookkeeping. The worker passes the tip's events to the view with its progress; after a reload, the view shows what's stored until its run fetches the tip again.
+  - **The tip window is read before the backwards scan.** A Safe created in the last few minutes has its `SafeSetup` there, above the finalized block, and nothing below it, so the backwards scan doesn't start that run.
+- **Later updates:** scan forward from the stored finalized block to the new one (a small range), then re-fetch the tip window. A `SafeSetup` found going forward ends the scan for good. Without that, a Safe created above the finalized block would walk back to the floor.
 
 #### Where it runs: a dedicated Web Worker
 
-- **The worker:** `features/history/history.worker.ts`, created with Vite's `new Worker(new URL('./history.worker.ts', import.meta.url), { type: 'module' })`.
-- **Leaving the view or the tab:** the scan keeps going when the user switches views or **backgrounds the tab**. The worker runs off the main thread, and its requests aren't slowed by background-tab throttling.
+- **The worker:** `features/history/history.worker.ts`, created with Vite's `new Worker(new URL('./history.worker.ts', import.meta.url), { type: 'module' })`. The main thread uses the same indexer only to read what's stored and to delete it.
+- **Leaving the view or the tab:** the scan keeps going when the user switches views or **backgrounds the tab**. The worker runs off the main thread, and its timers and requests aren't slowed by background-tab throttling.
 - **Closing the tab** stops the scan, and it **resumes where it left off** next time:
-  - After every chunk, the worker writes that chunk's events and a checkpoint `{ scannedDownTo, finalizedHead, chunkSize, status }` to IndexedDB **in one transaction**.
-  - Events are keyed by `blockNumber:logIndex`, so writes can be repeated safely. A chunk that was interrupted halfway is simply fetched again.
-- **Several tabs:** a Web Lock per Safe (`navigator.locks.request('plainsafe:history:<chainId>:<safe>', …)`) ensures only one worker scans a given Safe. The other tabs read from IndexedDB and get live progress through a `BroadcastChannel`.
-- **netguard inside the worker:** a worker has its own `fetch`, so the worker imports `netguard` first, receives the allowlist from the main thread when it starts, and forwards every log entry to the main thread's network log. **Without this, the worker would bypass the network rule.**
-- **Settings changes:** a new RPC or chain configuration makes the main thread terminate and restart the worker.
+  - After every chunk, the indexer commits that chunk's events and its checkpoint (`finalizedHead`, `scannedDownTo`, chunk size, floor) **in one transaction**, and writes nothing if another writer changed the scan since it last saw it.
+  - Events are keyed by `namespace/block:logIndex`, so writes can be repeated safely. A chunk that was interrupted halfway is simply fetched again.
+  - When the app starts, every Safe with history on whose backfill hasn't finished resumes.
+- **Several tabs:** the library takes a Web Lock per scan id (`reverse-evm-indexer:plainsafe:history:<id>`), so only one worker scans a given Safe. A worker in another tab becomes a follower: it relays the scanning tab's progress (the view says "Another Plain Safe tab is scanning this Safe."), and it's kept running, so if the scanning tab closes it takes over from the last saved chunk. When the scan finishes, followers end with its result.
+- **netguard inside the worker:** a worker has its own `fetch`, so the worker imports `netguard` first, receives the allowlist from the main thread when it starts, and forwards every log entry to the main thread's network log. The viem client it gives the indexer uses netguard's `fetchFn`. **Without this, the worker would bypass the network rule.**
+- **Settings changes:** a new RPC or chain configuration makes the main thread terminate and restart the worker. Terminating it frees its lock at once.
+- **Rebuild** stops this tab's worker, calls the indexer's `reset()` (which waits for a scan running in another tab to finish), and starts again. **Turn off** stops the worker and deletes the Safe's `history_safes` record, so nothing restarts it, then calls `reset()` without waiting on it.
 - **When it runs:** once the user turns history on for a Safe, the backfill runs until it finishes while the app is open in any tab (in the background is fine). After that, updates happen only when the History view opens or on a manual refresh. There is no background polling.
 - **Why not the alternatives:**
   - **A SharedWorker** has patchy support (notably Chrome for Android).
@@ -1120,7 +1130,7 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
     - **Signed by:** each signer recovered from the signatures it carried (`executedSigners`: EIP-712, eth_sign, pre-approved, contract), with "(sent it)" for the owner who sent the transaction, and "k of T needed at the time". An L1 row reads the transaction for these only when opened, if it hadn't already.
     - **safeTxHash** (with copy) and the **transaction** link with its block.
     - The saved package's link, when this browser has it, and **Full decoding and raw fields**: the review screen's decoded view and every field.
-- **Storage:** IndexedDB, holding events and a checkpoint for each Safe. It's **left out of Back up/Restore**, since it can be rebuilt.
+- **Storage:** a `history_safes` record per Safe in `plainsafe` (the Safe's version and floor), and the scan itself in reverse-evm-indexer's `plainsafe-history` database (§9.5). It's **left out of Back up/Restore**, since it can be rebuilt. Database v3 dropped the first scanner's index, so history starts off for everyone.
 - **Out of scope:** token transfer history.
 
 ---
@@ -1166,10 +1176,9 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
   - It covers hashes against `getTransactionHash()`, the storage slots, test-key signatures through `eth_simulateV1` with overrides, sort order, pre-validated simulation, `traceTransfers` and `simulateAndRevert`.
   - It also re-derives the proxy code hashes from the factories and compares them with the bundled table.
   - `test/integration/create-safe-mainnet.test.ts` creates a Safe as the app sends it, through `eth_simulateV1` (§3.14).
-  - *When history is built (§11):*
-    - the chunk-size logic, against recorded range-error messages from real RPCs
-    - resuming from a checkpoint after a chunk is interrupted
-    - both completeness checks, including the case where a pruned node returns `[]` and the execution count doesn't match the nonce
+  - *History (§11):*
+    - the chunk-size logic against recorded range-error messages from real RPCs, retries, locking and versions are tested in `reverse-evm-indexer`
+    - here (`src/features/history/scanner.test.ts`, against a fake chain behind a viem client): stopping at `SafeSetup`, both completeness checks (including an execution count that doesn't match the nonce), and the unavailable message
     - `netguard` running inside the worker
 - **Manual end-to-end test on Sepolia**, with a 2-of-3 Safe (v1.4.1, plus v1.3.0 if available):
   1. Signer A (MetaMask) builds an ERC-20 transfer, signs, and copies the link.
@@ -1231,7 +1240,7 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
 minimumReleaseAge = 172800
 ```
 
-Also: `bun.lock` is committed, CI uses `--frozen-lockfile`, and exceptions go in `minimumReleaseAgeExcludes` only with a comment explaining why.
+Also: `bun.lock` is committed, CI uses `--frozen-lockfile`, and exceptions go in `minimumReleaseAgeExcludes` only with a comment explaining why. `minimumReleaseAge` applies to registry packages, which have a publish time. A GitHub dependency (`reverse-evm-indexer`, §11) has none and isn't gated by it: it's pinned to a reviewed commit in `package.json` and to a hash in `bun.lock`, and bumping it means reviewing the new commit.
 
 Built in this order. If time runs short, cut from the bottom of the list. Items 1–12 are the must-haves.
 
@@ -1293,6 +1302,7 @@ Built in this order. If time runs short, cut from the bottom of the list. Items 
 - Clear-signing library: https://github.com/sourcifyeth/clear-signing
 - whatsabi: https://github.com/shazow/whatsabi
 - simple-indexer (considered for history, not used): https://github.com/1001-digital/simple-indexer
+- reverse-evm-indexer (the history scan): https://github.com/gskril/reverse-evm-indexer
 - MEV Blocker: https://docs.mevblocker.io/
 - omnipin: https://github.com/omnipin/omnipin
 - Uniswap Token Lists: https://github.com/Uniswap/token-lists

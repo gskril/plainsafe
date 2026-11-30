@@ -5,14 +5,15 @@ import { executedSigners } from '@/core/signatures'
 import { run } from '@/effect/run'
 import { historyStore, historyTarget, startHistory, stopHistory } from '@/features/history/manager'
 import { executingTransaction } from '@/features/history/recover'
+import { type HistoryTarget, historyIndexer, readHistory } from '@/features/history/scanner'
 import {
-  getCheckpoint,
-  listCheckpoints,
-  listHistoryEvents,
-  resetHistory,
-  turnOffHistory,
+  getHistorySafe,
+  historyTargetOf,
+  listHistorySafes,
+  putHistorySafe,
+  removeHistorySafe,
 } from '@/features/history/store'
-import { type HistoryEvent, historyKey } from '@/schemas/history'
+import { type HistoryEvent, type HistorySafe, historyKey } from '@/schemas/history'
 import { keys } from './keys'
 import { useLoadedSettings } from './settings'
 
@@ -21,62 +22,78 @@ function useHistoryState(chainId: number, safe: Address) {
   return all.get(historyKey(chainId, safe))
 }
 
-/** The stored checkpoint and events, re-read as the worker commits chunks. */
+/**
+ * The Safe's history record and its stored scan. While a worker runs (or after it finishes),
+ * `state.progress` carries the newer view, including the unsaved tip window.
+ */
 export function useStoredHistory(chainId: number, safe: Address) {
   const queryClient = useQueryClient()
   const state = useHistoryState(chainId, safe)
-  const checkpoint = useQuery({
-    queryKey: keys.history(chainId, safe, 'checkpoint'),
-    queryFn: () => run(getCheckpoint(chainId, safe)).then((c) => c ?? null),
+  const record = useQuery({
+    queryKey: keys.history(chainId, safe, 'record'),
+    queryFn: () => run(getHistorySafe(chainId, safe)).then((c) => c ?? null),
   })
-  const events = useQuery({
+  const target = record.data ? historyTargetOf(record.data) : undefined
+  const stored = useQuery({
     queryKey: keys.history(chainId, safe, 'events'),
-    queryFn: () => run(listHistoryEvents(chainId, safe)),
-    enabled: !!checkpoint.data?.enabled,
+    queryFn: () => readHistory(target as HistoryTarget),
+    enabled: !!target,
   })
-  const progress = state?.progress
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read whenever progress changes
+  // Re-read when a scan starts or ends, or its outcome changes
+  const status = state?.progress?.status
+  const running = state?.running
+  // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the scan's state changes
   useEffect(() => {
     void invalidateHistory(queryClient, chainId, safe)
-  }, [progress, queryClient, chainId, safe])
-  return { checkpoint, events, state }
+  }, [status, running, queryClient, chainId, safe])
+  return { record, stored, state }
 }
 
 const invalidateHistory = (queryClient: QueryClient, chainId: number, safe: Address) =>
   queryClient.invalidateQueries({ queryKey: keys.history(chainId, safe) })
 
-/** Every Safe's history checkpoint, on or off. */
-export const checkpointsQuery = {
-  queryKey: keys.historyCheckpoints(),
-  queryFn: () => run(listCheckpoints),
+/** Every Safe with history on. */
+export const historySafesQuery = {
+  queryKey: keys.historySafes(),
+  queryFn: () => run(listHistorySafes),
 }
 
-export const useHistoryCheckpoints = () => useQuery(checkpointsQuery)
+export const useHistorySafes = () => useQuery(historySafesQuery)
 
-/** Start a Safe's history over from its singleton's deploy block, and start its scan. */
+/** Turn history on, or Rebuild: delete what's stored, and scan from the Safe's creation. */
 export function useResetHistory(chainId: number, safe: Address) {
   const settings = useLoadedSettings()
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async ({ version, floor }: { version: string; floor: bigint }) => {
+      const target: HistoryTarget = { chainId, safe, version, floor }
+      // Terminating this tab's worker frees its lock, so reset() needn't wait for it
       stopHistory(chainId, safe)
-      await run(resetHistory(chainId, safe, version, floor))
-      await invalidateHistory(queryClient, chainId, safe)
+      // A fresh record first, so the view shows a scan starting while reset() waits for one
+      // running in another tab
+      await run(putHistorySafe(target))
+      await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
+      await historyIndexer(target).reset()
+      await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
       // In the mutation, not its caller: the scan starts even if the view has closed meanwhile
-      const fresh = await run(getCheckpoint(chainId, safe))
-      const target = fresh && historyTarget(settings, fresh)
-      if (target) startHistory(target)
+      const fresh = await run(getHistorySafe(chainId, safe))
+      const scan = fresh && historyTarget(settings, fresh)
+      if (scan) startHistory(scan)
     },
   })
 }
 
-/** Stop a Safe's scan and drop what it stored (a rebuildable cache, SPEC §11). */
+/** Stop a Safe's scan and delete what it stored (a rebuildable cache, SPEC §11). */
 export function useTurnOffHistory() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ chainId, safe }: { chainId: number; safe: Address }) => {
-      stopHistory(chainId, safe)
-      await run(turnOffHistory(chainId, safe))
+    mutationFn: async (h: HistorySafe) => {
+      stopHistory(h.chainId, h.safe)
+      // Off at once (nothing restarts it), then the scan is deleted
+      await run(removeHistorySafe(h.chainId, h.safe))
+      await queryClient.invalidateQueries({ queryKey: keys.allHistory() })
+      // Not awaited: reset() waits for a scan another tab is running to finish, then deletes it
+      void historyIndexer(historyTargetOf(h)).reset()
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.allHistory() }),
   })

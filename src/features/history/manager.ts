@@ -1,16 +1,19 @@
 // Runs history workers from the main thread (SPEC §11): one per Safe, its network log merged
-// into the app's, its progress (and other tabs') shared through a small store.
+// into the app's, its progress shared through a small store. Only one scan per Safe runs across
+// tabs (reverse-evm-indexer's Web Lock); a worker in another tab follows it and relays its
+// progress, so it's kept running until it's done: it takes over if the scanning tab closes.
 import { netguard } from '@/netguard'
-import { type HistoryCheckpoint, historyKey } from '@/schemas/history'
+import { type HistorySafe, historyKey } from '@/schemas/history'
 import type { Settings } from '@/schemas/settings'
-import { type Broadcast, CHANNEL, type FromWorker, type ToWorker } from './protocol'
+import type { FromWorker, ToWorker } from './protocol'
 import type { ScanProgress, ScanTarget } from './scanner'
+import { historyTargetOf } from './store'
 
 export interface HistoryState {
   readonly progress?: ScanProgress
-  /** A worker in this tab is scanning. */
+  /** A worker in this tab is scanning, or following another tab's scan. */
   readonly running: boolean
-  /** Another tab holds the lock and is scanning. */
+  /** Another tab holds the scan; this tab's worker follows it. */
   readonly elsewhere: boolean
   readonly error?: string
 }
@@ -19,8 +22,11 @@ const workers = new Map<string, Worker>()
 let states: ReadonlyMap<string, HistoryState> = new Map()
 const listeners = new Set<() => void>()
 
-function replace(key: string, state: HistoryState) {
-  states = new Map(states).set(key, state)
+function replace(key: string, state: HistoryState | undefined) {
+  const next = new Map(states)
+  if (state) next.set(key, state)
+  else next.delete(key)
+  states = next
   for (const l of listeners) l()
 }
 const set = (key: string, patch: Partial<HistoryState>) =>
@@ -34,27 +40,11 @@ export const historyStore = {
   getSnapshot: () => states,
 }
 
-const channel = typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(CHANNEL)
-if (channel)
-  channel.onmessage = (ev: MessageEvent<Broadcast>) => {
-    if (workers.has(ev.data.key)) return
-    set(ev.data.key, {
-      progress: ev.data.progress,
-      elsewhere: ev.data.progress.status === 'scanning',
-    })
-  }
-
 /** Where a Safe's history is read from: its chain's RPC URL. The wallet's RPC can't be used. */
-export function historyTarget(settings: Settings, cp: HistoryCheckpoint): ScanTarget | undefined {
-  const chain = settings.chains.find((c) => c.id === cp.chainId)
+export function historyTarget(settings: Settings, h: HistorySafe): ScanTarget | undefined {
+  const chain = settings.chains.find((c) => c.id === h.chainId)
   if (chain?.rpc._tag !== 'url') return undefined
-  return {
-    chainId: cp.chainId,
-    safe: cp.safe,
-    version: cp.version,
-    floor: BigInt(cp.floor ?? '0'),
-    rpcUrl: chain.rpc.url,
-  }
+  return { ...historyTargetOf(h), rpcUrl: chain.rpc.url }
 }
 
 export function startHistory(target: ScanTarget) {
@@ -74,13 +64,10 @@ export function startHistory(target: ScanTarget) {
         break
       }
       case 'progress':
-        set(key, { progress: m.progress })
-        break
-      case 'busy':
-        stop(key)
-        set(key, { elsewhere: true })
+        set(key, { progress: m.progress, elsewhere: m.progress.status === 'following' })
         break
       case 'done':
+        // The run has ended, as leader or follower: its lock is already released
         stop(key)
         break
       case 'error':
@@ -99,13 +86,19 @@ export function startHistory(target: ScanTarget) {
 function stop(key: string) {
   const w = workers.get(key)
   if (!w) return
-  // Each chunk is committed in one transaction, so stopping anywhere is safe.
+  // Each chunk is committed in one transaction, so stopping anywhere is safe. Terminating frees
+  // the worker's Web Lock at once; a follower elsewhere then takes over.
   w.terminate()
   workers.delete(key)
-  set(key, { running: false })
+  set(key, { running: false, elsewhere: false })
 }
 
-export const stopHistory = (chainId: number, safe: string) => stop(historyKey(chainId, safe))
+/** Stop a Safe's scan in this tab and forget its progress (Rebuild, Turn off). */
+export function stopHistory(chainId: number, safe: string) {
+  const key = historyKey(chainId, safe)
+  stop(key)
+  replace(key, undefined)
+}
 
 /** A new RPC or chain configuration: stop every scan; they restart with the new settings. */
 export function stopAllHistory() {

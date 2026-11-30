@@ -14,7 +14,7 @@ import { describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
 import { useResetHistory, useStoredHistory, useTurnOffHistory } from '@/queries/history'
 import { useChain, useLoadedSettings } from '@/queries/settings'
-import type { HistoryCheckpoint } from '@/schemas/history'
+import type { HistorySafe } from '@/schemas/history'
 import { FeedRow } from './feed-row'
 import { historyTarget, startHistory } from './manager'
 import { historyFloor } from './store'
@@ -32,18 +32,16 @@ export function OnchainHistory({
   snapshot: SafeSnapshot | undefined
 }) {
   const settings = useLoadedSettings()
-  const { checkpoint, events, state } = useStoredHistory(chainId, safe)
+  const { record, stored, state } = useStoredHistory(chainId, safe)
   const resetHistory = useResetHistory(chainId, safe)
   const turnOffHistory = useTurnOffHistory()
   const chain = useChain(chainId)
-  const cp = checkpoint.data ?? undefined
+  const cp = record.data ?? undefined
   const a = snapshot?.authenticity
   const [shown, setShown] = useState(PAGE)
-  const tip = cp?.tip
-  const feed = useMemo(
-    () => buildFeed([...(events.data ?? []), ...(tip ?? [])]),
-    [events.data, tip],
-  )
+  // A running (or finished) scan's view is newer than what's stored, and has the tip window
+  const events = state?.progress?.events ?? stored.data?.events
+  const feed = useMemo(() => buildFeed(events ?? []), [events])
   // Each multisig execution, with how many came after it (for the L1 nonce guess)
   const later = useMemo(() => {
     const m = new Map<string, number>()
@@ -53,14 +51,14 @@ export function OnchainHistory({
     return m
   }, [feed])
 
-  const start = (c: HistoryCheckpoint) => {
+  const start = (c: HistorySafe) => {
     const target = historyTarget(settings, c)
     if (target) startHistory(target)
   }
   // SPEC §11: opening the History view brings a finished history up to date
   const updated = useRef(false)
   useEffect(() => {
-    if (updated.current || !cp?.enabled || state?.running) return
+    if (updated.current || !cp || state?.running) return
     updated.current = true
     start(cp)
   })
@@ -69,10 +67,10 @@ export function OnchainHistory({
     if (!snapshot || a?.status !== 'verified') return
     resetHistory.mutate({ version: a.version, floor: historyFloor(chainId, snapshot.singleton) })
   }
-  const turnOff = () => turnOffHistory.mutate({ chainId, safe })
+  const turnOff = () => cp && turnOffHistory.mutate(cp)
   const actionError = resetHistory.error ?? turnOffHistory.error
 
-  if (checkpoint.isPending) return null
+  if (record.isPending) return null
   if (chain?.rpc._tag !== 'url') {
     return (
       <p className="text-sm text-muted-foreground">
@@ -81,7 +79,7 @@ export function OnchainHistory({
     )
   }
   const rpcHost = new URL(chain.rpc.url).host
-  if (!cp?.enabled) {
+  if (!cp) {
     return (
       <section
         className="flex flex-col gap-2 rounded-lg border p-4 text-sm"
@@ -102,8 +100,8 @@ export function OnchainHistory({
   }
 
   const progress = state?.progress
-  const status = state?.running ? 'scanning' : (cp.status ?? 'scanning')
-  const nonce = cp.onchainNonce !== undefined ? BigInt(cp.onchainNonce) : snapshot?.nonce
+  const status = state?.running ? 'scanning' : (progress?.status ?? 'scanning')
+  const nonce = progress?.onchainNonce ?? snapshot?.nonce
   // The worker's count is current as soon as a chunk commits; the list catches up a moment later
   const executions = progress?.executions ?? later.size
   const of = nonce !== undefined ? ` of ${nonce}` : ''
@@ -148,7 +146,7 @@ export function OnchainHistory({
           {state?.elsewhere ? (
             'Another Plain Safe tab is scanning this Safe.'
           ) : status === 'scanning' ? (
-            `Scanning back… block ${progress?.scannedDownTo ?? cp.scannedDownTo ?? '…'} · ${executions}${of} transactions found.`
+            `Scanning back… block ${progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'} · ${executions}${of} transactions found.`
           ) : status === 'complete' ? (
             <>
               <Check className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
@@ -167,12 +165,12 @@ export function OnchainHistory({
       {status === 'incomplete' && (
         <Callout severity="yellow" title="History incomplete">
           Your RPC doesn't keep logs back to this Safe's creation. Switch this chain's RPC to one
-          with full log history. {cp.reason}
+          with full log history. {progress?.reason}
         </Callout>
       )}
       {status === 'unavailable' && (
         <Callout severity="yellow" title="History unavailable">
-          {cp.reason ?? "Your RPC doesn't serve historical logs."}
+          {progress?.reason ?? "Your RPC doesn't serve historical logs."}
         </Callout>
       )}
       <div className="flex flex-col gap-6" data-testid="history-events">

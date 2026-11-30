@@ -2,14 +2,10 @@ import { type Address, encodeAbiParameters, encodeEventTopics, type Hex, zeroAdd
 import { describe, expect, it } from 'vitest'
 import { execTransactionData } from './execution'
 import {
-  classifyLogError,
   completeness,
   decodeSafeLog,
-  largerChunk,
-  MAX_CHUNK,
   safeEventsV130,
   safeEventsV141,
-  smallerChunk,
   txFromCalldata,
   txFromL2Event,
 } from './history'
@@ -84,24 +80,7 @@ describe('decoding Safe logs (SPEC §11)', () => {
   })
 })
 
-describe('scanning', () => {
-  it('classifies eth_getLogs failures', () => {
-    expect(classifyLogError({ message: 'query exceeds max block range 10000' })).toBe('range')
-    expect(classifyLogError({ message: 'Log response size exceeded' })).toBe('range')
-    expect(classifyLogError({ message: 'query returned more than 10000 results' })).toBe('range')
-    expect(classifyLogError({ message: '4444 pruned history unavailable' })).toBe('refused')
-    expect(classifyLogError({ code: -32601, message: 'x' })).toBe('refused')
-    expect(classifyLogError({ status: 429, message: 'Too many requests' })).toBe('temporary')
-    expect(classifyLogError({ message: 'The request took too long to respond' })).toBe('temporary')
-  })
-
-  it('halves on range errors down to 1, and doubles on success up to 1M', () => {
-    expect(smallerChunk(100_000n)).toBe(50_000n)
-    expect(smallerChunk(1n)).toBe(0n)
-    expect(largerChunk(100_000n)).toBe(200_000n)
-    expect(largerChunk(800_000n)).toBe(MAX_CHUNK)
-  })
-
+describe('completeness', () => {
   it('is complete only with the creation found and one execution per nonce', () => {
     expect(
       completeness({ setupFound: true, executions: 3, onchainNonce: 3n, floorReached: false }),

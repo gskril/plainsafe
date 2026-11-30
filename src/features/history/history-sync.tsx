@@ -2,9 +2,10 @@
 // resumes when the app starts, and every scan restarts when an RPC changes.
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { checkpointsQuery } from '@/queries/history'
+import { historySafesQuery } from '@/queries/history'
 import { useLoadedSettings } from '@/queries/settings'
 import { historyTarget, startHistory, stopAllHistory } from './manager'
+import { historyIndexer } from './scanner'
 
 export function HistorySync() {
   const settings = useLoadedSettings()
@@ -17,12 +18,11 @@ export function HistorySync() {
     if (!settings.setupDone) return
     stopAllHistory()
     let cancelled = false
-    void queryClient.fetchQuery(checkpointsQuery).then((cps) => {
-      if (cancelled) return
-      for (const cp of cps) {
-        if (!cp.enabled || (cp.status !== undefined && cp.status !== 'scanning')) continue
-        const target = historyTarget(settings, cp)
-        if (target) startHistory(target)
+    void queryClient.fetchQuery(historySafesQuery).then(async (safes) => {
+      for (const h of safes) {
+        const target = historyTarget(settings, h)
+        if (!target || (await historyIndexer(target).read()).complete || cancelled) continue
+        startHistory(target)
       }
     })
     return () => {

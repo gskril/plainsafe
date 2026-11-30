@@ -1,6 +1,7 @@
-// Onchain history (SPEC §11, P1): pure pieces of the backwards log scan. Event layouts come from
-// the safe-deployments ABIs: v1.3.0 doesn't index most arguments, v1.4.1+ does, and v1.5.0
-// adds ChangedModuleGuard.
+// Onchain history (SPEC §11, P1): decoding the Safe's logs, completeness, and recovering
+// executed transactions. The scan itself is reverse-evm-indexer's (features/history/scanner.ts).
+// Event layouts come from the safe-deployments ABIs: v1.3.0 doesn't index most arguments,
+// v1.4.1+ does, and v1.5.0 adds ChangedModuleGuard.
 import {
   type Address,
   decodeAbiParameters,
@@ -11,7 +12,6 @@ import {
   parseAbi,
 } from 'viem'
 import { execAbi } from './execution'
-import type { ErrorInfo } from './rpc-errors'
 import { type SafeTx, safeTxHashes } from './safe-tx'
 
 const common = [
@@ -94,31 +94,7 @@ export function decodeSafeLog(
 export const isExecution = (name: string) =>
   name === 'ExecutionSuccess' || name === 'ExecutionFailure'
 
-// ---------- scanning ----------
-
-export const INITIAL_CHUNK = 100_000n
-export const MAX_CHUNK = 1_000_000n
-
-export type LogErrorKind = 'range' | 'refused' | 'temporary'
-
-const RANGE =
-  /block range|max(imum)? (block )?range|range (is )?too (large|wide|big)|ranges? over|limited to|exceed(s|ed)? .*(range|blocks|results)|too many (results|logs|blocks)|query returned more than|response size|log response/i
-const REFUSED =
-  /4444|pruned|history (is )?(not )?available|archive|not supported|method not found|not allowed|not whitelisted|does not exist/i
-
-/**
- * How a failed eth_getLogs is handled (SPEC §11): range errors halve the chunk, refusals end the
- * scan as "unavailable", anything else (timeouts, 429s, odd errors) is retried.
- */
-export function classifyLogError(info: ErrorInfo): LogErrorKind {
-  if (info.status === 429 || info.code === 429) return 'temporary'
-  if (RANGE.test(info.message)) return 'range'
-  if (REFUSED.test(info.message) || info.code === -32601) return 'refused'
-  return 'temporary'
-}
-
-export const smallerChunk = (size: bigint) => (size > 1n ? size / 2n : 0n)
-export const largerChunk = (size: bigint) => (size * 2n > MAX_CHUNK ? MAX_CHUNK : size * 2n)
+// ---------- completeness ----------
 
 type HistoryStatus =
   | { readonly kind: 'complete' }
