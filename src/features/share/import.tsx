@@ -9,7 +9,13 @@ import { Callout } from '@/components/callout'
 import { Button } from '@/components/ui/button'
 import { describeCall, tokenLookup } from '@/core/describe'
 import { decodeOffline } from '@/core/offline-decode'
-import { decodePayload, encodePayload, type VerifiedPackage, verifyPackage } from '@/core/package'
+import {
+  decodePayload,
+  encodePayload,
+  type VerifiedPackage,
+  verifyPackage,
+  withOwnerSignaturesOnly,
+} from '@/core/package'
 import { parseSafeWalletLink, type SafeWalletLink } from '@/core/tx-service'
 import { HashesPanel } from '@/features/review/hashes'
 import { TxFields } from '@/features/review/tx-fields'
@@ -156,6 +162,7 @@ function Imported({ v }: { v: VerifiedPackage }) {
   const settings = useLoadedSettings()
   const goToSetup = useGoToSetup()
   const { pkg, tx } = v
+  const viaService = fromTxService.has(v.hashes.safeTx)
   const chain = useChain(pkg.chainId)
   const currency = useNativeCurrency(pkg.chainId)
   const tokens = useTokenUniverse(pkg.chainId)
@@ -187,16 +194,27 @@ function Imported({ v }: { v: VerifiedPackage }) {
         data-testid="offline-signers"
       >
         <h2 className="font-medium">Signatures ({v.signatures.length})</h2>
-        {v.signatures.map((s) => (
-          <p key={s.signer}>
-            Signed by <span className="font-mono">{s.signer}</span> (not yet confirmed as owner)
+        {viaService ? (
+          // Anyone can post a signature to the service: only owners' are shown, once the chain
+          // says who they are (SPEC §3.15)
+          <p className="text-muted-foreground">
+            Shown once the Safe's owners are checked against the chain. Signatures from anyone else
+            are dropped.
           </p>
-        ))}
-        {v.rejected.map((r) => (
-          <p key={r.signer} className="text-destructive">
-            Rejected signature claimed by {r.signer}: {r.reason}.
-          </p>
-        ))}
+        ) : (
+          <>
+            {v.signatures.map((s) => (
+              <p key={s.signer}>
+                Signed by <span className="font-mono">{s.signer}</span> (not yet confirmed as owner)
+              </p>
+            ))}
+            {v.rejected.map((r) => (
+              <p key={r.signer} className="text-destructive">
+                Rejected signature claimed by {r.signer}: {r.reason}.
+              </p>
+            ))}
+          </>
+        )}
       </section>
       <TxFields chainId={pkg.chainId} tx={tx} />
 
@@ -225,7 +243,8 @@ function ChainCheck({ v }: { v: VerifiedPackage }) {
   const safe = useSafe(pkg.chainId, pkg.safe, { fresh: true })
   const mySafes = useSafeList('safes')
   const saveRecent = useSaveSafe('recent')
-  const savePackage = useSavePackage(fromTxService.has(v.hashes.safeTx) ? 'tx-service' : 'imported')
+  const viaService = fromTxService.has(v.hashes.safeTx)
+  const savePackage = useSavePackage(viaService ? 'tx-service' : 'imported')
   const started = useRef(false)
   const a = safe.data?.authenticity
 
@@ -236,11 +255,15 @@ function ChainCheck({ v }: { v: VerifiedPackage }) {
       ? undefined
       : safeRecord(safe.data)
     void (async () => {
-      await savePackage.mutateAsync({ v, owners: safe.data?.owners })
+      const owners = safe.data?.owners ?? []
+      // Anyone can post a signature to the service: non-owner ones are dropped before saving,
+      // as in the queue pull, so they can't fill the signature cap (SPEC §3.15)
+      const toSave = viaService ? withOwnerSignaturesOnly(v, owners) : v
+      await savePackage.mutateAsync({ v: toSave, owners })
       if (recent) await saveRecent.mutateAsync(recent)
       navigate(`/safe/${pkg.chainId}/${pkg.safe}/tx/${v.hashes.safeTx}`, { replace: true })
     })().catch(() => undefined) // shown below, from the mutation's error
-  }, [safe.data, mySafes.data, a, pkg, v, navigate, savePackage, saveRecent])
+  }, [safe.data, mySafes.data, a, pkg, v, viaService, navigate, savePackage, saveRecent])
 
   if (safe.isPending)
     return <p className="text-muted-foreground">Checking the Safe against the chain…</p>

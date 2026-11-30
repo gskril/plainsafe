@@ -13,6 +13,7 @@ import {
   shareCode,
   shareLink,
   verifyPackage,
+  withOwnerSignaturesOnly,
 } from './package'
 import { type SafeTx, safeTxTypedData } from './safe-tx'
 
@@ -192,6 +193,30 @@ describe('package', () => {
     // owner signatures are kept
     expect(mergeSignatures(stored, [sig(500)])).toHaveLength(101)
     expect(mergeSignatures(stored, [sig(500)], owners).map((s) => s.signer)).toEqual(owners)
+  })
+
+  it('keeps only owner signatures from the Transaction Service, in the package too (SPEC §3.15)', async () => {
+    const { accounts, pkg } = await signed(3)
+    const v = await verifyPackage(pkg)
+    if (Either.isLeft(v)) throw new Error('package should verify')
+    const [owner, , other] = accounts
+    if (!owner || !other) throw new Error('missing accounts')
+    const owned = withOwnerSignaturesOnly(v.right, [
+      owner.address,
+      other.address.toLowerCase() as Address,
+    ])
+    const kept = [owner.address, other.address].sort((a, b) => (BigInt(a) < BigInt(b) ? -1 : 1))
+    expect(owned.signatures.map((s) => s.signer)).toEqual(kept)
+    expect(owned.pkg.signatures.map((s) => s.signer)).toEqual(kept)
+    expect(owned.hashes).toEqual(v.right.hashes)
+    // All owners: the same package back; none: nothing left to save as a signature
+    expect(
+      withOwnerSignaturesOnly(
+        v.right,
+        accounts.map((a) => a.address),
+      ),
+    ).toBe(v.right)
+    expect(withOwnerSignaturesOnly(v.right, []).signatures).toEqual([])
   })
 
   it('names files plainsafe-<safe-short>-n<nonce>-<safeTxHash-short>.json', async () => {
