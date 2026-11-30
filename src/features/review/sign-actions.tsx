@@ -31,6 +31,42 @@ export function approvalBlocked(args: {
   return undefined
 }
 
+/**
+ * Who is confirming what: chain, Safe, safeTxHash and connected account. A confirmation typed for
+ * one transaction or one owner never carries over to another.
+ */
+export function confirmationIdentity(args: {
+  chainId: number
+  safe: string
+  safeTxHash: string
+  account?: string | undefined
+}): string {
+  return [args.chainId, args.safe, args.safeTxHash, args.account ?? '']
+    .map((p) => String(p).toLowerCase())
+    .join(':')
+}
+
+export interface Confirmation {
+  readonly identity: string
+  readonly typed: string
+}
+
+/** The confirmation for `identity`: the same state if it matches, else cleared. */
+export function confirmationFor(state: Confirmation, identity: string): Confirmation {
+  return state.identity === identity ? state : { identity, typed: '' }
+}
+
+/**
+ * The typed DELEGATECALL confirmation, cleared whenever the identity changes. React may reuse the
+ * component across routes and accounts, so the reset happens during render, not in an effect.
+ */
+export function useTypedConfirmation(identity: string) {
+  const [state, setState] = useState<Confirmation>({ identity, typed: '' })
+  const current = confirmationFor(state, identity)
+  if (current !== state) setState(current)
+  return [current.typed, (typed: string) => setState({ identity, typed })] as const
+}
+
 type SignState =
   | { readonly kind: 'checking' }
   | { readonly kind: 'refused' }
@@ -77,7 +113,7 @@ export function SignButton(
   },
 ) {
   const connection = useConnection()
-  const [ownTyped, setOwnTyped] = useState('')
+  const [ownTyped, setOwnTyped] = useTypedConfirmation(connection.address ?? '')
   const typed = props.typed ?? ownTyped
   const setTyped = props.onTypedChange ?? setOwnTyped
   const state = signState({
