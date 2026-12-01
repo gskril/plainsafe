@@ -4,7 +4,7 @@ import { whatsabi } from '@shazow/whatsabi'
 import { Effect } from 'effect'
 import { type Address, getAddress, type Hex, keccak256 } from 'viem'
 import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
-import { selectorsOf } from './selectors'
+import { followProxyChain } from './proxy-chain'
 
 export interface ContractInspection {
   readonly address: Address
@@ -18,7 +18,7 @@ export interface ContractInspection {
   readonly implementationCodeHash?: Hex
   /** True when whatsabi followed a proxy to a different implementation. */
   readonly isProxy: boolean
-  /** 4-byte selectors found in the implementation's bytecode. */
+  /** 4-byte selectors found in the bytecode of the target, the implementation and any proxy between. */
   readonly selectors: readonly Hex[]
 }
 
@@ -54,7 +54,7 @@ export const inspectContract = (chainId: number, rawAddress: Address) =>
       })
     }
     // whatsabi fetches code itself: hand it what we already have, and keep what it fetches
-    // (the implementation's), so no address's code is read twice
+    // (each proxy hop's), so no address's code is read twice
     const codes = new Map<string, string>([[address.toLowerCase(), code]])
     const base = whatsabi.providers.CompatibleProvider(client)
     const provider = Object.create(base) as typeof base
@@ -65,16 +65,8 @@ export const inspectContract = (chainId: number, rawAddress: Address) =>
       codes.set(a.toLowerCase(), fetched)
       return fetched
     }
-    const loaded = yield* rpcCall(endpoint, () =>
-      whatsabi.autoload(address, {
-        provider,
-        abiLoader: false,
-        signatureLookup: false,
-        followProxies: true,
-        onError: () => false,
-      }),
-    )
-    const implementation = getAddress(loaded.address)
+    const chain = yield* rpcCall(endpoint, () => followProxyChain(provider, address))
+    const implementation = chain.implementation
     const implCode =
       (codes.get(implementation.toLowerCase()) as Hex | undefined) ??
       (yield* rpcCall(endpoint, () => client.getCode({ address: implementation })))
@@ -86,6 +78,6 @@ export const inspectContract = (chainId: number, rawAddress: Address) =>
       ...(implCode && implCode !== '0x' ? { implementationCodeHash: keccak256(implCode) } : {}),
       // whatsabi stays at the target when it can't follow a proxy pattern (the Safe ProxyFactory)
       isProxy: implementation !== address,
-      selectors: selectorsOf(loaded, implCode),
+      selectors: chain.selectors,
     })
   })
