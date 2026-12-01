@@ -3,8 +3,10 @@
 import { whatsabi } from '@shazow/whatsabi'
 import { Effect } from 'effect'
 import { type Address, getAddress, type Hex, keccak256 } from 'viem'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
-import { followProxyChain } from './proxy-chain'
+import { InspectionTooLarge } from '@/effect/errors'
+import { endpointOf, RPC_RETRY, Rpc, rpcCall } from '@/effect/rpc'
+import { rpcFailure } from '@/effect/rpc-failure'
+import { followProxyChain, isTooManyReads, MAX_INSPECTION_READS } from './proxy-chain'
 
 export interface ContractInspection {
   readonly address: Address
@@ -65,7 +67,13 @@ export const inspectContract = (chainId: number, rawAddress: Address) =>
       codes.set(a.toLowerCase(), fetched)
       return fetched
     }
-    const chain = yield* rpcCall(endpoint, () => followProxyChain(provider, address))
+    const chain = yield* Effect.tryPromise({
+      try: () => followProxyChain(provider, address),
+      catch: (e) =>
+        isTooManyReads(e)
+          ? new InspectionTooLarge({ address, limit: MAX_INSPECTION_READS })
+          : rpcFailure(endpoint)(e),
+    }).pipe(Effect.retry({ ...RPC_RETRY, while: (e) => e._tag === 'RpcError' }))
     const implementation = chain.implementation
     const implCode =
       (codes.get(implementation.toLowerCase()) as Hex | undefined) ??

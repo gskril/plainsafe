@@ -24,6 +24,13 @@ export class WrongChain extends Data.TaggedError('WrongChain')<{
   readonly actual: number
 }> {}
 
+// Contract checks (SPEC §7.3): a target that needs more reads than the limit isn't inspected,
+// and asking again won't change that.
+export class InspectionTooLarge extends Data.TaggedError('InspectionTooLarge')<{
+  readonly address: string
+  readonly limit: number
+}> {}
+
 // Network
 export class BlockedByNetguard extends Data.TaggedError('BlockedByNetguard')<{
   readonly host: string
