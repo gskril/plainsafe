@@ -52,7 +52,8 @@ function fakeChain(opts: { refuse?: boolean } = {}) {
         return '0x1'
       case 'eth_blockNumber':
         return toHex(state.latest)
-      case 'eth_getBlockByNumber': {
+      case 'eth_getBlockByNumber':
+      case 'eth_getBlockByHash': {
         const n = params[0] === 'finalized' ? 9_500n : BigInt(params[0] as string)
         return { number: toHex(n), hash: hash(n), timestamp: toHex(1_700_000_000n + n * 12n) }
       }
