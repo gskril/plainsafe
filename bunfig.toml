@@ -1,7 +1,7 @@
 [install]
 # Only install package versions published at least 2 days ago (seconds). SPEC §16.
 # Exceptions go in minimumReleaseAgeExcludes, each with a comment explaining why.
-# This applies to registry packages, which have a publish time. A GitHub dependency
-# (reverse-evm-indexer) has none: it's pinned to a commit in package.json and to a hash
-# in bun.lock, so it needs no exclusion. Review the commit before bumping it.
+# This applies to registry packages, which have a publish time. reverse-evm-indexer is a
+# pkg.pr.new build of one commit, pinned in package.json and by hash in bun.lock, so it
+# needs no exclusion. Review the commit before bumping it.
 minimumReleaseAge = 172800

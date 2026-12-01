@@ -794,7 +794,7 @@ Everything runs over RPC, with no third-party simulators.
 | Clear signing | `@ethereum-sourcify/clear-signing` with a bundled registry copy |
 | Tests | Vitest |
 | Storage | IndexedDB through `idb`, behind the Effect `Storage` service; no `localStorage` (§9.5) |
-| History (P1) | [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (a GitHub dependency pinned to a commit) in a dedicated Web Worker, stored in the library's own IndexedDB database (§9.5, §11) |
+| History (P1) | [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (a pkg.pr.new build pinned to a commit) in a dedicated Web Worker, stored in the library's own IndexedDB database (§9.5, §11) |
 
 ### 9.2 Layers
 
@@ -1063,7 +1063,7 @@ This follows the approach in [gskril/evm-portfolio](https://github.com/gskril/ev
 
 #### The scanner: reverse-evm-indexer, walking backwards from the tip
 
-We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). It only scans *forward* from a start block, and its strengths (reorg handling and polling at the tip) aren't needed with the finality approach below. So we wrote our own scanner, and later extracted it as [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (same author, agreed 2026-11-30). It ships TypeScript source, is pinned to a commit in `package.json` and `bun.lock`, and depends only on viem. It does the scanning; Plain Safe supplies what's specific to Safes (`src/features/history/scanner.ts`):
+We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). It only scans *forward* from a start block, and its strengths (reorg handling and polling at the tip) aren't needed with the finality approach below. So we wrote our own scanner, and later extracted it as [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (same author, agreed 2026-11-30). It's installed from its pkg.pr.new build of one commit, pinned in `package.json` and `bun.lock`, and depends only on viem. It does the scanning; Plain Safe supplies what's specific to Safes (`src/features/history/scanner.ts`):
 
 - every log the Safe's address emits, decoded by `decodeSafeLog` in the indexer's `map` (logs it doesn't know are skipped)
 - `stopWhen`: the Safe's `SafeSetup`
