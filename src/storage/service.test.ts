@@ -79,22 +79,22 @@ describe('settings store', () => {
   })
 })
 
-describe('prefix reads and batched writes (history, SPEC §11)', () => {
+describe('prefix reads and batched writes', () => {
   it('reads and deletes by key prefix, and writes several stores at once', async () => {
     const { run } = setup()
     const r = await run(
       Effect.gen(function* () {
         const s = yield* Storage
         yield* s.putMany([
-          write('history_events', '1:0xabc:10:0', Label, { label: 'a' }),
-          write('history_events', '1:0xabc:11:3', Label, { label: 'b' }),
-          write('history_events', '1:0xdef:12:0', Label, { label: 'c' }),
-          write('history_checkpoints', '1:0xabc', Label, { label: 'cp' }),
+          write('cache_descriptors', '1:0xabc:10:0', Label, { label: 'a' }),
+          write('cache_descriptors', '1:0xabc:11:3', Label, { label: 'b' }),
+          write('cache_descriptors', '1:0xdef:12:0', Label, { label: 'c' }),
+          write('cache_rpc_caps', '1:0xabc', Label, { label: 'cp' }),
         ])
-        const abc = yield* s.getAllWithPrefix('history_events', '1:0xabc:', Label)
-        yield* s.removePrefix('history_events', '1:0xabc:')
-        const after = yield* s.getAll('history_events', Label)
-        const cp = yield* s.get('history_checkpoints', '1:0xabc', Label)
+        const abc = yield* s.getAllWithPrefix('cache_descriptors', '1:0xabc:', Label)
+        yield* s.removePrefix('cache_descriptors', '1:0xabc:')
+        const after = yield* s.getAll('cache_descriptors', Label)
+        const cp = yield* s.get('cache_rpc_caps', '1:0xabc', Label)
         return {
           abc: abc.records.map((x) => x.value.label),
           after: after.records.map((x) => x.key),
@@ -114,8 +114,8 @@ describe('prefix reads and batched writes (history, SPEC §11)', () => {
     const r = await run(
       Effect.flatMap(Storage, (s) =>
         s.putMany([
-          write('history_events', 'k1', Label, { label: 'ok' }),
-          write('history_events', 'k2', Label, { label: 'x'.repeat(50) }),
+          write('cache_descriptors', 'k1', Label, { label: 'ok' }),
+          write('cache_descriptors', 'k2', Label, { label: 'x'.repeat(50) }),
         ]),
       ),
     )

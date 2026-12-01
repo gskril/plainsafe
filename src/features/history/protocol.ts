@@ -14,18 +14,12 @@ export type FromWorker =
   | { readonly type: 'net-entry'; readonly id: number; readonly entry: NewEntry }
   | { readonly type: 'net-update'; readonly id: number; readonly patch: EntryPatch }
   | { readonly type: 'progress'; readonly progress: ScanProgress }
-  /** Another tab holds this Safe's lock and is scanning it. */
-  | { readonly type: 'busy' }
   | { readonly type: 'done' }
   | { readonly type: 'error'; readonly message: string }
 
-/**
- * For other tabs, on a BroadcastChannel: a scan's progress, or `stop` when this Safe's history is
- * being reset or turned off, so a scan running elsewhere can't write over that.
- */
-export type Broadcast =
-  | { readonly key: string; readonly progress: ScanProgress }
-  | { readonly key: string; readonly stop: true }
+/** A Safe's history was reset or turned off in another tab. */
+export interface Changed {
+  readonly key: string
+}
 
 export const CHANNEL = 'plainsafe:history'
-export const lockName = (key: string) => `plainsafe:history:${key}`

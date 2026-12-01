@@ -18,7 +18,7 @@ const V1_STORES = [
   'cache_descriptors',
 ] as const
 
-const STORES = [...V1_STORES, 'history_events', 'history_checkpoints'] as const
+const STORES = [...V1_STORES, 'history_safes'] as const
 export type StoreName = (typeof STORES)[number]
 
 /** Stores that hold user data, and so are included in Back up (SPEC §9.5). */
@@ -50,6 +50,13 @@ const MIGRATIONS: ReadonlyArray<(db: Db, tx: UpgradeTx) => void> = [
   (db) => {
     db.createObjectStore('history_events')
     db.createObjectStore('history_checkpoints')
+  },
+  // v3: the scan moved to reverse-evm-indexer's own database; only which Safes have it on is ours.
+  // History starts off for everyone.
+  (db) => {
+    db.deleteObjectStore('history_events')
+    db.deleteObjectStore('history_checkpoints')
+    db.createObjectStore('history_safes')
   },
 ]
 
