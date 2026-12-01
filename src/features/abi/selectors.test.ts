@@ -2,7 +2,13 @@ import { whatsabi } from '@shazow/whatsabi'
 import { type Address, getAddress, type Hex, keccak256, pad, toFunctionSelector, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { deployments } from '@/core/deployments'
-import { followProxyChain, MAX_PROXY_HOPS } from './proxy-chain'
+import {
+  followProxyChain,
+  isTooManyReads,
+  MAX_INSPECTION_READS,
+  MAX_PROXY_HOPS,
+  TooManyReads,
+} from './proxy-chain'
 import {
   ensCloneCode,
   userRegistryImplCode,
@@ -152,6 +158,45 @@ describe('selectors after following proxies', () => {
     const [a, b] = [ENS_CLONE, VERIFIABLE_PROXY]
     const r = await inspect({ [a]: eip1167(b), [b]: eip1167(a) }, {}, a)
     expect(r.path).toEqual([a, b])
+  })
+
+  it('stops at the read limit before sending more reads', async () => {
+    const chain = lower({
+      [ENS_CLONE]: ensCloneCode,
+      [VERIFIABLE_PROXY]: verifiableFactoryProxyCode,
+      [USER_REGISTRY_IMPL]: userRegistryImplCode,
+    })
+    const storage = lower({ [ENS_CLONE]: { [EIP1967_IMPL]: pad(USER_REGISTRY_IMPL) } })
+    const base = chainOf(chain, storage)
+    let sent = 0
+    const counting = Object.create(base) as typeof base
+    counting.getCode = (a) => {
+      sent++
+      return base.getCode(a)
+    }
+    counting.getStorageAt = (a, slot) => {
+      sent++
+      return base.getStorageAt(a, slot)
+    }
+
+    // the full walk takes 5 reads
+    await followProxyChain(counting, ENS_CLONE, 5)
+    expect(sent).toBe(5)
+
+    sent = 0
+    const err = await followProxyChain(counting, ENS_CLONE, 3).catch((e: unknown) => e)
+    expect(isTooManyReads(err)).toBe(true)
+    expect(sent).toBe(3)
+  })
+
+  it("treats whatsabi's array limit as too many reads, also when whatsabi wraps it", () => {
+    const limit = new whatsabi.errors.StorageReadError('readArray aborted')
+    expect(isTooManyReads(limit)).toBe(true)
+    expect(isTooManyReads(new whatsabi.errors.AutoloadError('wrapped', { cause: limit }))).toBe(
+      true,
+    )
+    expect(isTooManyReads(new TooManyReads(MAX_INSPECTION_READS))).toBe(true)
+    expect(isTooManyReads(new Error('HTTP 429'))).toBe(false)
   })
 
   it('finds nothing when there is no code', () => {

@@ -12,10 +12,14 @@ export function describeError(error: unknown): string {
     expected?: number
     actual?: number
     chainId?: number
+    address?: string
+    limit?: number
   }
   switch (e?._tag) {
     case 'BlockedByNetguard':
       return `Blocked by netguard: ${e.host} is not in the allowlist.`
+    case 'InspectionTooLarge':
+      return `${e.address} needs more than ${e.limit} reads to inspect (a large or unusual proxy, such as a diamond with many facets), so Plain Safe stops rather than check it partly.`
     case 'RpcError':
       return `Couldn't read from ${e.endpoint}: ${e.message}`
     case 'WrongChain':

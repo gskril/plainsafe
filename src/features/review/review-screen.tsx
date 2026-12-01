@@ -125,17 +125,25 @@ export function ReviewScreen(props: {
               this batch: {describeError(f.error)}
             </p>
           ))}
-          <p className="text-muted-foreground">
-            The safety checks can't finish without it, so signing waits until it's read.
-          </p>
-          <Button
-            variant="outline"
-            size="xs"
-            onClick={retryInspection}
-            disabled={inspection.isFetching}
-          >
-            <RefreshCw /> Try again
-          </Button>
+          {isRetryable(inspection.error, innerFailures) ? (
+            <>
+              <p className="text-muted-foreground">
+                The safety checks can't finish without it, so signing waits until it's read.
+              </p>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={retryInspection}
+                disabled={inspection.isFetching}
+              >
+                <RefreshCw /> Try again
+              </Button>
+            </>
+          ) : (
+            <p className="text-muted-foreground">
+              The safety checks can't finish without it, so this transaction can't be signed here.
+            </p>
+          )}
         </div>
       )}
       {remoteErrors.map((e) => (
@@ -201,3 +209,9 @@ function Folded({ title, children }: { title: string; children: ReactNode }) {
     </details>
   )
 }
+
+/** Asking again can help unless every failure is a target too large to inspect. */
+const isRetryable = (error: unknown, inner: readonly { readonly error: unknown }[]) =>
+  [error, ...inner.map((f) => f.error)].some(
+    (e) => e != null && (e as { _tag?: string })._tag !== 'InspectionTooLarge',
+  )
