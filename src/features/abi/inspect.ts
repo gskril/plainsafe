@@ -18,7 +18,7 @@ export interface ContractInspection {
   readonly implementationCodeHash?: Hex
   /** True when whatsabi followed a proxy to a different implementation. */
   readonly isProxy: boolean
-  /** 4-byte selectors found in the bytecode of the target, the implementation and any proxy between. */
+  /** 4-byte selectors found in the implementation's bytecode. */
   readonly selectors: readonly Hex[]
 }
 

@@ -13,7 +13,7 @@ export interface ProxyChain {
   /** The target first, then each contract it delegates to; the implementation is last. */
   readonly path: readonly Address[]
   readonly implementation: Address
-  /** Selectors found anywhere along `path`, sorted. */
+  /** The implementation's selectors, sorted. */
   readonly selectors: readonly Hex[]
 }
 
@@ -22,9 +22,6 @@ export interface ProxyChain {
  * under DELEGATECALL in the target's storage, so a chain like an EIP-1167 clone of an EIP-1967
  * proxy keeps its implementation in the clone's slot, and the logic contract's own slot is empty.
  * So hops are followed one at a time here, with `getStorageAt` pinned to the target.
- *
- * Every contract on the path can answer the call (a proxy's own functions run before it
- * delegates), so the selectors are those of the whole path.
  */
 export async function followProxyChain(
   provider: Provider,
@@ -51,15 +48,13 @@ export async function followProxyChain(
     hop = next
   }
 
-  const selectors = new Set<Hex>()
-  for (const h of hops) {
-    const code = h.hasCode ? ((await provider.getCode(h.address)) as Hex) : undefined
-    for (const s of selectorsOf(h, code)) selectors.add(s)
-  }
+  // Only the implementation's selectors: a proxy's own code could list a function it serves
+  // only to some callers (an admin), and its selectors would admit a misleading decode.
+  const code = hop.hasCode ? ((await provider.getCode(hop.address)) as Hex) : undefined
   const path = hops.map((h) => getAddress(h.address))
   return {
     path,
     implementation: path[path.length - 1] ?? target,
-    selectors: [...selectors].sort(),
+    selectors: selectorsOf(hop, code),
   }
 }
