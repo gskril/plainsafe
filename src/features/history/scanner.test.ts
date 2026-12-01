@@ -48,6 +48,8 @@ function fakeChain(opts: { refuse?: boolean } = {}) {
   }
   const request = async ({ method, params = [] }: { method: string; params?: unknown[] }) => {
     switch (method) {
+      case 'eth_chainId':
+        return '0x1'
       case 'eth_blockNumber':
         return toHex(state.latest)
       case 'eth_getBlockByNumber': {
