@@ -1,7 +1,13 @@
 import { whatsabi } from '@shazow/whatsabi'
-import { type Address, getAddress, type Hex, keccak256, pad, toFunctionSelector } from 'viem'
+import { type Address, getAddress, type Hex, keccak256, pad, toFunctionSelector, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { deployments } from '@/core/deployments'
+import { followProxyChain, MAX_PROXY_HOPS } from './proxy-chain'
+import {
+  ensCloneCode,
+  userRegistryImplCode,
+  verifiableFactoryProxyCode,
+} from './proxy-chain.fixtures'
 import { selectorsOf } from './selectors'
 import {
   multiSendCallOnly141Code,
@@ -12,39 +18,42 @@ import {
 const FACTORY: Address = '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67'
 const SAFE: Address = '0xeE9eeaAB0Bb7D9B969D701f6f8212609EDeA252E'
 const SINGLETON: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
+const ENS_CLONE: Address = '0x2A74935E26bF2a46805b2417E27688B77623Dd4b'
+const VERIFIABLE_PROXY: Address = '0x8E77da0dAb32EfCc1C75e0Bd0e17680EBe0b1414'
+const USER_REGISTRY_IMPL: Address = '0xFAA23592ACA10A6d8875b18eA86954e8EB6d8d72'
+const EIP1967_IMPL: Hex = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc'
 
-/** An RPC over fixed code and slot-0 storage, the way whatsabi reads a chain. */
-const chainOf = (code: Record<string, Hex>, slot0: Record<string, Address> = {}) =>
+/** EIP-1167 minimal proxy runtime code delegating to `to`. */
+const eip1167 = (to: Address): Hex =>
+  `0x363d3d373d3d3d363d73${to.slice(2).toLowerCase()}5af43d82803e903d91602b57fd5bf3`
+
+type Storage = Record<string, Record<string, Hex>>
+
+/** An RPC over fixed code and storage (address → slot → word), the way whatsabi reads a chain. */
+const chainOf = (code: Record<string, Hex>, storage: Storage = {}) =>
   whatsabi.providers.CompatibleProvider({
     request: async ({ method, params }: { method: string; params: readonly string[] }) => {
       const address = (params[0] ?? '').toLowerCase()
       if (method === 'eth_getCode') return code[address] ?? '0x'
       if (method === 'eth_getStorageAt') {
-        const value = BigInt(params[1] ?? '0x0') === 0n ? slot0[address] : undefined
-        return pad(value ?? '0x0')
+        const slot = pad(toHex(BigInt(params[1] ?? '0x0')))
+        return storage[address]?.[slot] ?? pad('0x0')
       }
       throw new Error(`unexpected ${method}`)
     },
   })
 
+const lower = <T>(r: Record<string, T>) =>
+  Object.fromEntries(Object.entries(r).map(([a, v]) => [a.toLowerCase(), v]))
+
 /** What inspectContract does with whatsabi (SPEC §7.3), minus the RPC plumbing. */
-async function inspect(chain: Record<string, Hex>, slot0: Record<string, Address>, to: Address) {
-  const code = Object.fromEntries(Object.entries(chain).map(([a, c]) => [a.toLowerCase(), c]))
-  const loaded = await whatsabi.autoload(to, {
-    provider: chainOf(code, slot0),
-    abiLoader: false,
-    signatureLookup: false,
-    followProxies: true,
-    onError: () => false,
-  })
-  const implementation = getAddress(loaded.address)
-  return {
-    loaded,
-    implementation,
-    isProxy: implementation !== to,
-    selectors: selectorsOf(loaded, code[implementation.toLowerCase()]),
-  }
+async function inspect(chain: Record<string, Hex>, storage: Storage, to: Address) {
+  const r = await followProxyChain(chainOf(lower(chain), lower(storage)), to)
+  return { ...r, isProxy: r.implementation !== to }
 }
+
+/** Slot 0 holding `implementation`, as a Safe proxy keeps its singleton. */
+const slot0 = (implementation: Address) => ({ [pad('0x0')]: pad(implementation) })
 
 const factorySelectors = [
   'createProxyWithNonce(address,bytes,uint256)',
@@ -56,7 +65,7 @@ const factorySelectors = [
   .map((s) => toFunctionSelector(`function ${s}`))
   .sort()
 
-describe('selectorsOf', () => {
+describe('selectors after following proxies', () => {
   it('uses fixtures with the code hashes in the bundled safe-deployments table', () => {
     const hashes = (list: readonly { codeHash: Hex }[]) => list.map((c) => c.codeHash)
     expect(hashes(deployments.proxyFactories)).toContain(keccak256(proxyFactory141Code))
@@ -65,10 +74,9 @@ describe('selectorsOf', () => {
   })
 
   it("reads the Safe ProxyFactory's own jump table when whatsabi mistakes it for a proxy", async () => {
+    // whatsabi 0.29 sees the embedded GnosisSafeProxy but can't follow it (slot 0 is empty)
     const r = await inspect({ [FACTORY]: proxyFactory141Code }, {}, FACTORY)
-    // whatsabi 0.29: sees the embedded GnosisSafeProxy, can't follow it, returns no ABI
-    expect(r.loaded.proxies.map((p) => p.name)).toEqual(['GnosisSafeProxy'])
-    expect(r.loaded.abi).toEqual([])
+    expect(r.path).toEqual([FACTORY])
     expect(r.implementation).toBe(FACTORY)
     expect(r.isProxy).toBe(false)
     expect(r.selectors).toEqual(factorySelectors)
@@ -78,7 +86,7 @@ describe('selectorsOf', () => {
   it("follows a Safe proxy to its singleton and keeps whatsabi's selectors", async () => {
     const r = await inspect(
       { [SAFE]: safeProxy130Code, [SINGLETON]: multiSendCallOnly141Code },
-      { [SAFE.toLowerCase()]: SINGLETON },
+      { [SAFE]: slot0(SINGLETON) },
       SAFE,
     )
     expect(r.implementation).toBe(SINGLETON)
@@ -89,12 +97,61 @@ describe('selectorsOf', () => {
   it("reads the implementation's jump table when whatsabi stops at a factory behind a proxy", async () => {
     const r = await inspect(
       { [SAFE]: safeProxy130Code, [FACTORY]: proxyFactory141Code },
-      { [SAFE.toLowerCase()]: FACTORY },
+      { [SAFE]: slot0(FACTORY) },
       SAFE,
     )
     expect(r.implementation).toBe(FACTORY)
     expect(r.isProxy).toBe(true)
     expect(r.selectors).toEqual(factorySelectors)
+  })
+
+  it('follows an EIP-1167 clone of an EIP-1967 proxy with the slot read at the clone', async () => {
+    // Mainnet: an ENSv2 registry clone, the VerifiableFactory proxy logic, then UserRegistryImpl.
+    // The logic runs under DELEGATECALL, so the implementation is in the clone's slot, and the
+    // slot at the logic contract is empty.
+    const chain = {
+      [ENS_CLONE]: ensCloneCode,
+      [VERIFIABLE_PROXY]: verifiableFactoryProxyCode,
+      [USER_REGISTRY_IMPL]: userRegistryImplCode,
+    }
+    const storage = { [ENS_CLONE]: { [EIP1967_IMPL]: pad(USER_REGISTRY_IMPL) } }
+    const setResolver = toFunctionSelector('function setResolver(uint256,address)')
+    expect(setResolver).toBe('0xbc7b6d62')
+
+    // whatsabi alone stops at the logic contract, whose bytecode doesn't have the function
+    const alone = await whatsabi.autoload(ENS_CLONE, {
+      provider: chainOf(lower(chain), lower(storage)),
+      abiLoader: false,
+      signatureLookup: false,
+      followProxies: true,
+      onError: () => false,
+    })
+    expect(alone.address.toLowerCase()).toBe(VERIFIABLE_PROXY.toLowerCase())
+
+    const r = await inspect(chain, storage, ENS_CLONE)
+    expect(r.path).toEqual([ENS_CLONE, VERIFIABLE_PROXY, USER_REGISTRY_IMPL])
+    expect(r.implementation).toBe(USER_REGISTRY_IMPL)
+    expect(r.isProxy).toBe(true)
+    expect(r.selectors).toContain(setResolver)
+  })
+
+  it(`stops after ${MAX_PROXY_HOPS} proxy hops`, async () => {
+    const clones = Array.from({ length: MAX_PROXY_HOPS + 3 }, (_, i) =>
+      getAddress(pad(toHex(i + 1), { size: 20 })),
+    )
+    const chain = Object.fromEntries(clones.map((a, i) => [a, eip1167(clones[i + 1] ?? SINGLETON)]))
+    const r = await inspect(
+      { ...chain, [SINGLETON]: multiSendCallOnly141Code },
+      {},
+      clones[0] as Address,
+    )
+    expect(r.path).toEqual(clones.slice(0, MAX_PROXY_HOPS + 1))
+  })
+
+  it('stops at a proxy cycle', async () => {
+    const [a, b] = [ENS_CLONE, VERIFIABLE_PROXY]
+    const r = await inspect({ [a]: eip1167(b), [b]: eip1167(a) }, {}, a)
+    expect(r.path).toEqual([a, b])
   })
 
   it('finds nothing when there is no code', () => {
