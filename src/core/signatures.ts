@@ -121,3 +121,25 @@ export async function executedSigners(
     }),
   )
 }
+
+/** How an owner's approval reached an execution, as the review screen labels it (SPEC §3.4). */
+export type ExecutionApproval = 'executed' | 'approved' | 'signed'
+
+/**
+ * Each owner's part in an execution, keyed by lowercase address: `executed` for the sender's
+ * pre-validated signature (v = 1, r = msg.sender), `approved` for another v = 1 (approveHash), and
+ * `signed` for an ECDSA or contract signature. Signatures that don't recover are left out.
+ */
+export function executionApprovals(
+  signatures: readonly ExecutedSignature[],
+  sender: Address | undefined,
+): Map<string, ExecutionApproval> {
+  const from = sender?.toLowerCase()
+  const out = new Map<string, ExecutionApproval>()
+  for (const s of signatures) {
+    if (!s.signer) continue
+    const k = s.signer.toLowerCase()
+    out.set(k, s.kind === 'approved' ? (k === from ? 'executed' : 'approved') : 'signed')
+  }
+  return out
+}

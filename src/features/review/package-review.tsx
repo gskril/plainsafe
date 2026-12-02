@@ -17,6 +17,7 @@ import { SharePanel } from '@/features/share/share-panel'
 import { TxServicePost } from '@/features/tx-service/tx-service-ui'
 import { describeError } from '@/lib/errors'
 import { useApprovals, useApproveHash } from '@/queries/approvals'
+import { useExecutionApprovals } from '@/queries/history'
 import { usePackage } from '@/queries/packages'
 import { useChain } from '@/queries/settings'
 import type { StoredPackage } from '@/schemas/stored-package'
@@ -92,6 +93,7 @@ function PackageSections({
   const safeTxHash = verified.hashes.safeTx
   const snapshot = ctx.safe
   const approvals = useApprovals(chainId, snapshot, safeTxHash)
+  const executedWith = useExecutionApprovals(chainId, safe, tx, safeTxHash, execution?.txHash)
   const signAndSave = useSignAndSave(chainId, safe, tx)
   const approve = useApproveHash(chainId, safe, safeTxHash)
   const connection = useConnection()
@@ -109,6 +111,7 @@ function PackageSections({
         signatures={signatures}
         rejected={verified.rejected}
         approvedBy={approvals.data}
+        executedWith={executedWith}
       />
       <SharePanel pkg={pkg}>
         {/* Keyed by transaction and signatures: a post result describes exactly what was posted */}

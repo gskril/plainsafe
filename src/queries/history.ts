@@ -1,7 +1,9 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
-import { executedSigners } from '@/core/signatures'
+import { txFromCalldata } from '@/core/history'
+import type { SafeTx } from '@/core/safe-tx'
+import { executedSigners, executionApprovals } from '@/core/signatures'
 import { run } from '@/effect/run'
 import {
   historyStore,
@@ -131,12 +133,10 @@ export function useExecutingTransaction(chainId: number, event: HistoryEvent, en
     queryKey: keys.historyTx(chainId, event.transactionHash),
     queryFn: () =>
       run(
-        executingTransaction(
-          chainId,
-          event.transactionHash,
-          BigInt(event.blockNumber),
-          event.transactionIndex,
-        ),
+        executingTransaction(chainId, event.transactionHash, {
+          blockNumber: BigInt(event.blockNumber),
+          transactionIndex: event.transactionIndex,
+        }),
       ),
     enabled,
     staleTime: Number.POSITIVE_INFINITY,
@@ -151,4 +151,45 @@ export function useExecutedSigners(safeTxHash: Hex, signatures: Hex | undefined)
     enabled: !!signatures,
     staleTime: Number.POSITIVE_INFINITY,
   })
+}
+
+/**
+ * Who approved a stored package's recorded execution (SPEC §3.4), read from the transaction that
+ * ran it: the sender's own pre-validated signature never reaches the package or `approvedHashes`.
+ * The calldata counts only when it is execTransaction on this Safe and hashes to `safeTxHash`;
+ * otherwise (a relayer, a module, a batch) this stays undefined.
+ */
+export function useExecutionApprovals(
+  chainId: number,
+  safe: Address,
+  tx: SafeTx,
+  safeTxHash: Hex,
+  txHash: Hex | undefined,
+) {
+  const sent = useQuery({
+    queryKey: keys.historyTx(chainId, txHash ?? '0x'),
+    queryFn: () => run(executingTransaction(chainId, txHash as Hex, undefined, 'execute')),
+    enabled: !!txHash,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+  const decoded = useMemo(
+    () =>
+      sent.data
+        ? txFromCalldata({
+            input: sent.data.input,
+            to: sent.data.to,
+            chainId,
+            safe,
+            safeTxHash,
+            nonceGuess: tx.nonce,
+          })
+        : undefined,
+    [sent.data, chainId, safe, safeTxHash, tx.nonce],
+  )
+  const signers = useExecutedSigners(safeTxHash, decoded?.signatures)
+  const from = sent.data?.from
+  return useMemo(
+    () => (signers.data ? executionApprovals(signers.data, from) : undefined),
+    [signers.data, from],
+  )
 }

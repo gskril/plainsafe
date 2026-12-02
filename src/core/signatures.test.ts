@@ -6,6 +6,7 @@ import {
   checkEip712SignatureBytes,
   encodeSignatures,
   executedSigners,
+  executionApprovals,
   normalizeV,
   prevalidatedSignature,
   recoverSigner,
@@ -123,5 +124,36 @@ describe('signatures of an executed transaction (SPEC §11)', () => {
   it('ignores trailing bytes that are not a whole signature', () => {
     expect(signatureParts('0x')).toEqual([])
     expect(signatureParts(`0x${'11'.repeat(64)}`)).toEqual([])
+  })
+})
+
+describe("an execution's approvals on the review screen (SPEC §3.4)", () => {
+  it("labels the sender's own approval executed, and the rest approved or signed", () => {
+    const sender = privateKeyToAccount(generatePrivateKey()).address
+    const other = privateKeyToAccount(generatePrivateKey()).address
+    const signer = privateKeyToAccount(generatePrivateKey()).address
+    const wallet = privateKeyToAccount(generatePrivateKey()).address
+    const got = executionApprovals(
+      [
+        { kind: 'eip712', signer },
+        { kind: 'approved', signer: sender },
+        { kind: 'approved', signer: other },
+        { kind: 'contract', signer: wallet },
+        { kind: 'eip712' },
+      ],
+      sender,
+    )
+    expect(Object.fromEntries(got)).toEqual({
+      [signer.toLowerCase()]: 'signed',
+      [sender.toLowerCase()]: 'executed',
+      [other.toLowerCase()]: 'approved',
+      [wallet.toLowerCase()]: 'signed',
+    })
+  })
+
+  it('reads every v = 1 as an onchain approval when the sender is unknown', () => {
+    const owner = privateKeyToAccount(generatePrivateKey()).address
+    const got = executionApprovals([{ kind: 'approved', signer: owner }], undefined)
+    expect(got.get(owner.toLowerCase())).toBe('approved')
   })
 })
