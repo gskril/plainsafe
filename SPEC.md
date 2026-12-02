@@ -1087,6 +1087,8 @@ We considered [simple-indexer](https://github.com/1001-digital/simple-indexer). 
   - **Range errors** ("max block range", "ranges over N", "limited to N blocks") shrink the chunk tenfold (1M, 100k, 10k…), or straight to the limit the RPC names in its error. If even a 1-block chunk fails, the RPC counts as refusing.
   - **Timeouts, 429s and other temporary errors** are retried 1 s, 2 s, 4 s, then 8 s apart, up to 8 attempts (about a minute). Public RPCs fail intermittently: MEV Blocker's `eth_getLogs` failed about 4 calls in 10 at times.
   - The working chunk size is remembered per RPC, keyed by a hash of its URL.
+- **Ranges in flight** (the library's, agreed 2026-12-02): up to 8 `eth_getLogs` requests at once, starting at 4, saved strictly in order. 429s and other temporary errors halve the number (once per burst); it grows back by one after each run of that many successes, and is remembered per RPC like the chunk size. A shrink or a found `SafeSetup` cancels the ranges in flight.
+  - **Measured on 2026-12-02** against Reth's public node with the worker's 5 s timeout, a Safe over 1.5M blocks: 120.9 s one range at a time, 36.3 s with up to 8. A single 10k range takes about 1 s there, and a 100k range 7–11 s, past the timeout, so the scan settles on 10k ranges, 8 at a time.
 - **When the scan stops:** `SafeSetup` found, the floor reached, the RPC refuses or keeps failing (unavailable, with the library's message), or the user cancels.
 - **Completeness:** when a scan ends, the worker checks it (above) against the Safe's onchain nonce, read at the scan's latest block so both count the same executions: complete, incomplete (with the reason) or unavailable.
 - **Finality:**
