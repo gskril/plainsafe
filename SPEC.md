@@ -194,6 +194,7 @@ Every transaction is reviewed on the same screen, whether you built it or import
 5. **Simulation** (§7.5): success with balance changes, predicted failure, or a warning that it isn't available.
 6. **The three hashes**, with copy buttons: domain hash, message hash, and safeTxHash. A note tells signers to compare them with their wallet or device screen and an independent tool such as `safe-tx-hashes-util`.
 7. **Signature progress** (for example "1 of 2"): owners listed with signed ✓, not signed, or "signature from non-owner (ignored)."
+   - Once the package's execution is recorded (§3.8), the signatures the execution carried are counted too (added 2026-12-02). The owner who clicked Execute without signing first approved with a pre-validated signature (`v = 1`, `r = msg.sender`, §5.2), which is stored nowhere: not in the package and not in `approvedHashes`. The app reads the execution transaction by hash (`eth_getTransactionByHash`, one RPC call). If it is `execTransaction` on this Safe and its fields hash to this safeTxHash, the app recovers its signatures as onchain history does (§11). The sender's own pre-validated signature shows as **✓ executed**, another `v = 1` as approved onchain, and an ECDSA or contract signature as signed. An execution sent through another contract (a relayer, a module, a batch) isn't traced, so the list shows only what the package and `approvedHashes` hold.
 
 ### 3.5 Signing
 
