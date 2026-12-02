@@ -29,7 +29,7 @@ const SOURCE = {
 } as const
 const BASE = `https://raw.githubusercontent.com/${SOURCE.repo}/${SOURCE.commit}/src/assets`
 
-const MAINNET_RPC = process.env.MAINNET_RPC_URL ?? 'https://rpc.mevblocker.io'
+const MAINNET_RPC = process.env.MAINNET_RPC_URL ?? 'https://ethereum.reth.rs/rpc'
 const SEPOLIA_RPC = process.env.SEPOLIA_RPC_URL ?? 'https://evm.stupidtech.net/v1/11155111'
 const OUT = new URL('../src/generated/safe-deployments.json', import.meta.url)
 

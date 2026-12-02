@@ -8,15 +8,15 @@ describe('policyFromSettings', () => {
   it('allows nothing before setup is done, except origins tested this session', () => {
     expect(policyFromSettings(undefined)).toEqual({ origins: [], ccipRead: false })
     expect(policyFromSettings(defaultSettings)).toEqual({ origins: [], ccipRead: false })
-    expect(policyFromSettings(defaultSettings, ['https://rpc.mevblocker.io']).origins).toEqual([
-      'https://rpc.mevblocker.io',
+    expect(policyFromSettings(defaultSettings, ['https://ethereum.reth.rs/rpc']).origins).toEqual([
+      'https://ethereum.reth.rs/rpc',
     ])
   })
 
   it('allows each chain RPC origin after setup, and nothing else by default', () => {
     const p = policyFromSettings({ ...defaultSettings, setupDone: true })
     expect(p).toEqual({
-      origins: ['https://evm.stupidtech.net', 'https://rpc.mevblocker.io'],
+      origins: ['https://ethereum.reth.rs', 'https://evm.stupidtech.net'],
       ccipRead: false,
     })
   })

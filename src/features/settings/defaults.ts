@@ -1,10 +1,12 @@
 import { mainnet, sepolia } from 'viem/chains'
 import type { Settings } from '@/schemas/settings'
 
-// SPEC §3.1, §8.4: prefilled, editable public endpoints (the UI recommends your own). MEV Blocker
-// for Mainnet, evm.stupidtech.net for every other chain.
+// SPEC §3.1, §8.4: prefilled, editable public endpoints (the UI recommends your own). Reth's
+// public node for Mainnet, evm.stupidtech.net for every other chain.
 export const defaultRpcFor = (chainId: number) =>
-  chainId === mainnet.id ? 'https://rpc.mevblocker.io' : `https://evm.stupidtech.net/v1/${chainId}`
+  chainId === mainnet.id
+    ? 'https://ethereum.reth.rs/rpc'
+    : `https://evm.stupidtech.net/v1/${chainId}`
 
 // SPEC §7.2: the auditor in the registry's auditors/ folder.
 const DEFAULT_AUDITOR = 'eip155-1-0x3846c3A30E62075Fa916216b35EF04B8F53931f6'

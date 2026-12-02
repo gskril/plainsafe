@@ -132,7 +132,7 @@ TheDAO Security Fund's [Production-Ready Local-First Safe UI RFP](https://initia
 
 1. A single sentence states the promise: *"Plain Safe talks to one RPC you choose. Nothing else, unless you turn it on."*
 2. RPC fields for Mainnet and Sepolia, prefilled and editable:
-   - Mainnet: `https://rpc.mevblocker.io` (MEV Blocker)
+   - Mainnet: `https://ethereum.reth.rs/rpc` (Reth's public node)
    - Sepolia: `https://evm.stupidtech.net/v1/11155111`
 
    A note under the fields: *"These are public endpoints. For privacy and reliability, use your own RPC (your node or a provider you trust)."*
@@ -148,7 +148,7 @@ TheDAO Security Fund's [Production-Ready Local-First Safe UI RFP](https://initia
 7. **Continue** leads to Add a Safe.
 
 **Other chains:** adding a Safe on a chain with no RPC asks only for the **chain ID**.
-- The RPC is prefilled with `https://evm.stupidtech.net/v1/<chainId>` (MEV Blocker for Mainnet, as in §8.4) and can be edited, with the same "use your own RPC" note.
+- The RPC is prefilled with `https://evm.stupidtech.net/v1/<chainId>` (Reth's public node for Mainnet, as in §8.4) and can be edited, with the same "use your own RPC" note.
 - `eth_chainId` must match.
 - If `viem/chains` knows the chain, its name, native currency, explorer and Multicall3 address come from there. Otherwise the user enters a name and currency symbol, and multicalls use viem's `deployless` mode (§8.4).
   - Only those fields are bundled: `vite.config.ts` extracts them from the installed viem at build time into a lazy chunk (a virtual module), about 19 KB gzipped instead of 94 KB for viem's full chain definitions.
@@ -460,7 +460,7 @@ This layout was confirmed from the source of v1.3.0, v1.4.1 and v1.5.0: `Singlet
 
 ### 4.4 Verification record (2026-09-26)
 
-These checks ran against **real Mainnet Safes** over MEV Blocker, one per version: v1.3.0 (ENS Endowment `0x4F20…FE64`), v1.4.1 L2 (`0x27e9…1614`) and v1.5.0 (`0x7b24…C102`). **Every check passed on all three.**
+These checks ran against **real Mainnet Safes** over MEV Blocker (the Mainnet default until 2026-12-02), one per version: v1.3.0 (ENS Endowment `0x4F20…FE64`), v1.4.1 L2 (`0x27e9…1614`) and v1.5.0 (`0x7b24…C102`). **Every check passed on all three.**
 
 | Check | What it confirms |
 |---|---|
@@ -674,7 +674,7 @@ Everything runs over RPC, with no third-party simulators.
 - A simulation that can't run is a **yellow warning**: "Your RPC can't simulate transactions." It is never red.
 - **Red only** when a simulation ran and predicts failure. The decoded reason is shown and the button changes to "Sign anyway."
 
-**Support measured on 2026-09-23:** publicnode (Mainnet and Sepolia), drpc, 1rpc, MEV Blocker and evm.stupidtech.net all support `eth_simulateV1`. Flashbots Protect and cloudflare-eth don't. `debug_traceCall` is rare, so it isn't used.
+**Support measured on 2026-09-23:** publicnode (Mainnet and Sepolia), drpc, 1rpc, MEV Blocker and evm.stupidtech.net all support `eth_simulateV1`, as does Reth's public node (checked 2026-12-02). Flashbots Protect and cloudflare-eth don't. `debug_traceCall` is rare, so it isn't used.
 
 ---
 
@@ -731,16 +731,14 @@ Everything runs over RPC, with no third-party simulators.
 
 ### 8.4 RPCs
 
-- **Mainnet default: MEV Blocker** (`https://rpc.mevblocker.io`), as in §3.1.
-  - **Checked on 2026-09-24:**
-    - CORS works (it echoes the request's Origin and answers the preflight), and batched requests work.
-    - `eth_simulateV1` and state overrides work.
-    - Every read Plain Safe uses works: `eth_getCode`, `eth_getStorageAt`, `eth_call` and `eth_getBalance` at a pinned block, `eth_estimateGas`, transaction and receipt lookups, the `finalized` block tag, and fee history.
-    - Historical logs are complete, in ranges up to 1M blocks, **including pre-Merge**.
-    - In a burst test, 120 requests from 12 parallel connections got no 429s (1 timeout).
-  - **Risk:** MEV Blocker is a transaction-protection service first. **Its read support, rate limits, logging and terms aren't documented**, so they could change without notice. See §17.
-    - **Seen while building:** a burst of reads (the deploy-block search in `scripts/gen-safe-deployments.ts`) got a temporary Cloudflare 1015 rate-limit ban. The script now paces its requests. The app batches each view's reads into one HTTP request (§8.4), which stayed well within the limit in testing.
-  - Plain Safe never sends transactions through this RPC; the wallet sends them. So MEV Blocker's protection features don't apply here, only its reads.
+- **Mainnet default: Reth's public node** (`https://ethereum.reth.rs/rpc`), as in §3.1. It is run by the Reth team, has a status page (status.reth.rs), and is viem's own default for Mainnet.
+  - **Switched from MEV Blocker on 2026-12-02.** Both were checked side by side that day:
+    - Both allow browser requests (`access-control-allow-origin: *`, preflight allows POST with `content-type`), batched requests, `eth_simulateV1` with state overrides and `traceTransfers`, and every read Plain Safe uses (`eth_getCode`, `eth_getStorageAt`, `eth_call` and `eth_getBalance` at a pinned block, `eth_estimateGas`, transaction and receipt lookups, the `finalized` block tag, fee history). Both serve archive state. Latency was about the same (80–100 ms).
+    - **Logs:** Reth's node allows 100,000-block ranges and up to 20,000 results, keeps pre-Merge logs, and includes `blockTimestamp`. MEV Blocker now limits `eth_getLogs` to 10,000 blocks (it allowed 1M on 2026-09-24), so a history scan (§11) takes about ten times as many requests. Both RPCs' range errors are recognised by reverse-evm-indexer, which shrinks to the limit they name.
+    - **Burst:** 120 batched requests from 12 parallel connections: Reth 120 of 120 succeeded, MEV Blocker 110 of 120 (10 connection failures).
+    - MEV Blocker is a transaction-protection service first, with undocumented read support, rate limits and logging (the old §17 follow-up).
+  - **Risk:** Reth's node is free and public; **its rate limits and logging policy aren't documented** either. Its status page recorded an outage of about 1.5 hours on 2026-05-01. As with every default, the app recommends your own RPC.
+  - Plain Safe never sends transactions through this RPC; the wallet sends them.
 - **Every other chain, including Sepolia: evm.stupidtech.net** (`https://evm.stupidtech.net/v1/<chainId>`).
   - It works for any chain on Chainlist, and allows browser requests (`access-control-allow-origin: *`).
   - It supports `eth_simulateV1` and historical logs, **but** each request is raced across 5 random public upstreams, so results aren't deterministic, and some errors come from dead upstreams (tested 2026-09-24). Its limit is 60 requests per minute per IP.
@@ -1044,11 +1042,11 @@ This follows the approach in [gskril/evm-portfolio](https://github.com/gskril/ev
 **Plan:**
 
 - **RPC:** history uses **the chain's main RPC only**. There is no separate history RPC.
-  - On **Mainnet** the default RPC (MEV Blocker, §8.4) keeps complete log history, so history works out of the box.
+  - On **Mainnet** the default RPC (Reth's public node, §8.4) keeps complete log history, including pre-Merge, so history works out of the box.
   - On **Sepolia and other chains**, the default (evm.stupidtech.net) returned historical logs when tested, but it races random upstreams and allows 60 requests per minute, so a long scan will be slow and the completeness checks matter even more. Using your own RPC is recommended.
 - **What it needs from the RPC:**
   - **Logs** back to the Safe's creation, plus **block bodies or transaction lookups** for decoding L1 details.
-  - **Block timestamps,** to date each event. Many nodes include `blockTimestamp` in each log (MEV Blocker does), which costs nothing. Otherwise the scanner reads one block header per block with events (`timestamps: true`), with three tries; a header that can't be read leaves the event undated rather than stalling the scan.
+  - **Block timestamps,** to date each event. Many nodes include `blockTimestamp` in each log (Reth's public node does), which costs nothing. Otherwise the scanner reads one block header per block with events (`timestamps: true`), with three tries; a header that can't be read leaves the event undated rather than stalling the scan.
   - **Historical state (archive) is *not* needed.** The owner set at any point can be rebuilt from `SafeSetup`, `AddedOwner` and `RemovedOwner` logs.
 - **An empty result doesn't mean "no events."** Nodes that prune receipts can return `[]` for ranges they no longer hold, with no error. A self-hosted node tested on 2026-09-24 kept logs for only about 44,500 blocks (about 6 days) and returned empty arrays beyond that. So the check is whether the history is **complete**, not whether the RPC is reachable.
 - **Completeness checks,** run whenever a scan stops:
@@ -1063,7 +1061,8 @@ This follows the approach in [gskril/evm-portfolio](https://github.com/gskril/ev
   | RPC | Historical logs |
   |---|---|
   | publicnode free tier | refused |
-  | MEV Blocker | complete, 1M-block ranges, including pre-Merge |
+  | MEV Blocker | complete, 1M-block ranges, including pre-Merge (10,000-block ranges by 2026-12-02) |
+  | Reth public node (2026-12-02) | complete, 100,000-block ranges and 20,000 results, including pre-Merge |
   | drpc free plan | 10,000-block ranges |
   | a pruned self-hosted node | about 6 days, then silently empty |
 
@@ -1305,7 +1304,7 @@ Built in this order. If time runs short, cut from the bottom of the list. Items 
 
 **Follow-ups (not blocking):**
 - **A personal Safe API key** (§3.15): if the unauthenticated limit turns out too low in practice, an optional key from `developer.safe.global`, sent as a Bearer token. It would be stored in settings, so Back up would carry it; decide how to show that before adding it.
-- **MEV Blocker as the Mainnet default** (§8.4): before relying on it long-term, ask the CoW/MEV Blocker team whether a wallet UI can depend on their read endpoint, and what their rate limits and logging policy are. If the answer is no, switch the Mainnet default to evm.stupidtech.net like other chains.
+- **Reth's public node as the Mainnet default** (§8.4): before relying on it long-term, ask the Reth team whether a wallet UI can depend on it, and what their rate limits and logging policy are. If the answer is no, switch the Mainnet default to evm.stupidtech.net like other chains.
 
 ---
 
@@ -1321,6 +1320,7 @@ Built in this order. If time runs short, cut from the bottom of the list. Items 
 - simple-indexer (considered for history, not used): https://github.com/1001-digital/simple-indexer
 - reverse-evm-indexer (the history scan): https://github.com/gskril/reverse-evm-indexer
 - MEV Blocker: https://docs.mevblocker.io/
+- Reth public RPC: https://reth.rs/ (status: https://status.reth.rs/)
 - omnipin: https://github.com/omnipin/omnipin
 - Uniswap Token Lists: https://github.com/Uniswap/token-lists
 - `eth_simulateV1`: https://github.com/ethereum/execution-apis (viem `simulateBlocks`)
