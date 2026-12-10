@@ -5,12 +5,14 @@ import {
   Ellipsis,
   History,
   ListChecks,
+  Pencil,
   Plus,
   RefreshCw,
   Repeat,
   Star,
   Trash2,
 } from 'lucide-react'
+import { type Ref, useRef, useState } from 'react'
 import type { Address } from 'viem'
 import { Link } from 'wouter'
 import { AddressView } from '@/components/address'
@@ -23,12 +25,21 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Input } from '@/components/ui/input'
 import { BalancesSection, useValuedBalances } from '@/features/balances/balances-section'
 import { formatAmount } from '@/features/balances/format'
 import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useEnsName } from '@/queries/ens'
-import { useLabelOf, useRemoveSafe, useSafe, useSafeList, useSaveSafe } from '@/queries/safes'
+import {
+  useLabelOf,
+  useRemoveLabel,
+  useRemoveSafe,
+  useSafe,
+  useSafeList,
+  useSaveSafe,
+  useSetLabels,
+} from '@/queries/safes'
 import { useChain } from '@/queries/settings'
 import { useSwapContracts } from '@/queries/swap'
 import { AuthenticityBadge, AuthenticityDetails } from './authenticity-badge'
@@ -59,21 +70,36 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
   const label = labelOf(chainId, address)
   const base = `/safe/${chainId}/${address}`
   const record = safe.data ? safeRecord(safe.data) : undefined
+  const [renaming, setRenaming] = useState(false)
+  // Set when Rename is picked, so the closing menu moves focus to the name field, not its trigger
+  const focusRename = useRef(false)
+  const nameField = useRef<HTMLInputElement>(null)
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">
       {/* Who this is: its name (yours, else ENS) above the address, never alone (SPEC §8.5) */}
       <header className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h1
-            className={cn(
-              'truncate text-2xl font-semibold',
-              !label && ens.data && 'text-sky-800 dark:text-sky-300',
-            )}
-            data-testid="safe-title"
-          >
-            {label ?? ens.data ?? 'Safe'}
-          </h1>
+          {renaming ? (
+            <RenameField
+              ref={nameField}
+              chainId={chainId}
+              address={address}
+              label={label}
+              placeholder={ens.data ?? 'Safe'}
+              onDone={() => setRenaming(false)}
+            />
+          ) : (
+            <h1
+              className={cn(
+                'truncate text-2xl font-semibold',
+                !label && ens.data && 'text-sky-800 dark:text-sky-300',
+              )}
+              data-testid="safe-title"
+            >
+              {label ?? ens.data ?? 'Safe'}
+            </h1>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             {label && ens.data && (
               <span className="text-sm text-sky-800 dark:text-sky-300" data-testid="ens-name">
@@ -93,9 +119,25 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent
+            align="end"
+            onCloseAutoFocus={(e) => {
+              if (!focusRename.current) return
+              focusRename.current = false
+              e.preventDefault()
+              nameField.current?.focus()
+            }}
+          >
             <DropdownMenuItem onSelect={() => void safe.refetch()} disabled={safe.isFetching}>
               <RefreshCw /> Refresh
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => {
+                focusRename.current = true
+                setRenaming(true)
+              }}
+            >
+              <Pencil /> Rename
             </DropdownMenuItem>
             {saved && (
               <DropdownMenuItem
@@ -172,6 +214,63 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
         </>
       )}
     </div>
+  )
+}
+
+/**
+ * Renames the Safe in place. The name is an address book label for this chain (SPEC §3.12), so
+ * it shows wherever the address appears. Enter or leaving the field saves, Escape cancels, and an
+ * empty name removes this chain's label.
+ */
+function RenameField({
+  ref,
+  chainId,
+  address,
+  label,
+  placeholder,
+  onDone,
+}: {
+  ref: Ref<HTMLInputElement>
+  chainId: number
+  address: Address
+  label: string | undefined
+  placeholder: string
+  onDone: () => void
+}) {
+  const setLabels = useSetLabels()
+  const removeLabel = useRemoveLabel()
+  const [text, setText] = useState(label ?? '')
+  // Enter, then the blur that follows, would otherwise save twice
+  const finished = useRef(false)
+  const finish = () => {
+    finished.current = true
+    onDone()
+  }
+  const save = () => {
+    if (finished.current) return
+    finished.current = true
+    const next = text.trim()
+    if (next === (label ?? '')) return onDone()
+    if (next) setLabels.mutate([{ chainId, address, label: next }], { onSettled: onDone })
+    else removeLabel.mutate({ chainId, address }, { onSettled: onDone })
+  }
+  return (
+    <Input
+      ref={ref}
+      aria-label="Safe name"
+      className="h-9 text-xl font-semibold md:text-xl"
+      maxLength={64}
+      placeholder={placeholder}
+      value={text}
+      disabled={setLabels.isPending || removeLabel.isPending}
+      onChange={(e) => setText(e.target.value)}
+      onFocus={(e) => e.target.select()}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') save()
+        if (e.key === 'Escape') finish()
+      }}
+    />
   )
 }
 

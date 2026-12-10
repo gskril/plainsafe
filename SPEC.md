@@ -164,6 +164,8 @@ TheDAO Security Fund's [Production-Ready Local-First Safe UI RFP](https://initia
 
 A Safe is identified by **(chainId, address)**. The same address on two chains is two different Safes.
 
+**Renaming** (added 2026-12-10): the overview's menu has **Rename**, which turns the title into a text field. The name is the Safe's address book label for its chain, so it shows wherever the address appears. Enter or leaving the field saves it, Escape cancels, and an empty name removes the label for that chain.
+
 ### 3.3 Building a transaction
 
 The builder has these presets, and every one produces a `SafeTx`:
@@ -929,7 +931,7 @@ Routing is wouter with hash routing (`useHashLocation`), so every route lives af
 | `#/` | Home: **My Safes** and **Recent**, with "Add a Safe" | §3.2, §3.7 | → setup |
 | `#/add` | Add a Safe: chain (or a custom chain ID), address, pinned-block read, authenticity result, owner labels. Tabs: **Existing Safe** and **New Safe** | §3.1, §3.2 | → setup |
 | `#/add/new` | Create a Safe: chain, owners, threshold, name; review with the predicted address and contract checks; then the wallet sends it | §3.14 | → setup |
-| `#/safe/:chainId/:address` | Safe overview: identity and authenticity badge, owners, threshold, nonce, balances and fiat | §3.2, §10 | → setup |
+| `#/safe/:chainId/:address` | Safe overview: identity and authenticity badge, owners, threshold, nonce, balances and fiat; the menu refreshes, renames, or removes it from My Safes | §3.2, §10 | → setup |
 | `#/safe/:chainId/:address/queue` | Queue, grouped by nonce, with states | §3.9 | → setup |
 | `#/safe/:chainId/:address/history` | Local history (onchain history joins it in P1) | §3.9, §11 | → setup |
 | `#/safe/:chainId/:address/new` | Builder: pick a preset | §3.3 | → setup |
