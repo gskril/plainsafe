@@ -17,8 +17,15 @@ import {
 import { type ContractInfo, deployments } from './deployments'
 import { SENTINEL } from './safe-layout'
 
-/** The version new Safes get: the most widely deployed, at the same address on most chains. */
-const CREATE_VERSION = '1.4.1'
+/**
+ * The versions a new Safe can get, newest first. The newest one whose official contracts are on
+ * the chain (checked by code hash) is used: v1.5.0 where Safe has deployed it, otherwise v1.4.1,
+ * the most widely deployed.
+ */
+export const CREATE_VERSIONS = ['1.5.0', '1.4.1'] as const
+export type CreateVersion = (typeof CREATE_VERSIONS)[number]
+/** Used when no version's contracts are on the chain, so the review can say what's missing. */
+export const FALLBACK_CREATE_VERSION: CreateVersion = '1.4.1'
 
 /**
  * Ethereum's L1s get the plain Safe. Every other chain gets SafeL2, which emits an event for
@@ -35,28 +42,28 @@ export const proxyFactoryAbi = parseAbi([
   'event ProxyCreation(address indexed proxy, address singleton)',
 ])
 
-interface CreationContracts {
-  readonly version: string
+export interface CreationContracts {
+  readonly version: CreateVersion
   readonly l2: boolean
   readonly singleton: ContractInfo
   readonly factory: ContractInfo & { readonly proxyCreationCode: Hex }
   readonly fallbackHandler: ContractInfo
 }
 
-/** The canonical v1.4.1 singleton (Safe or SafeL2), proxy factory and fallback handler. */
-export function creationContracts(chainId: number): CreationContracts {
+/** The canonical singleton (Safe or SafeL2), proxy factory and fallback handler of a version. */
+export function creationContracts(chainId: number, version: CreateVersion): CreationContracts {
   const l2 = usesL2(chainId)
   const canonical = (c: { version: string; variant: string }) =>
-    c.version === CREATE_VERSION && c.variant === 'canonical'
+    c.version === version && c.variant === 'canonical'
   // (typed through ContractInfo: the table's type intersects two singleton list types)
   const singletons: readonly (ContractInfo & { readonly l2: boolean })[] = deployments.singletons
   const singleton = singletons.find((s) => canonical(s) && s.l2 === l2)
   const factory = deployments.proxyFactories.find(canonical)
   const fallbackHandler = deployments.fallbackHandlers.find(canonical)
   if (!singleton || !factory?.proxyCreationCode || !fallbackHandler)
-    throw new Error(`The bundled safe-deployments table has no v${CREATE_VERSION} contracts.`)
+    throw new Error(`The bundled safe-deployments table has no v${version} contracts.`)
   return {
-    version: CREATE_VERSION,
+    version,
     l2,
     singleton,
     factory: { ...factory, proxyCreationCode: factory.proxyCreationCode },
@@ -94,7 +101,7 @@ export interface CreationPlan {
   readonly address: Address
 }
 
-/** setup(): no modules, no payment, the v1.4.1 compatibility fallback handler. */
+/** setup(): no modules, no payment, the version's compatibility fallback handler. */
 const setupData = (owners: readonly Address[], threshold: number, fallbackHandler: Address) =>
   encodeFunctionData({
     abi: safeSetupAbi,
@@ -134,16 +141,18 @@ export function predictSafeAddress(args: {
 
 export function planCreation(args: {
   readonly chainId: number
+  readonly version: CreateVersion
   readonly owners: readonly Address[]
   readonly threshold: number
   readonly saltNonce: bigint
 }): CreationPlan {
   const problem = ownersProblem(args.owners, args.threshold)
   if (problem) throw new Error(problem)
-  const contracts = creationContracts(args.chainId)
+  const { version, ...rest } = args
+  const contracts = creationContracts(args.chainId, version)
   const initializer = setupData(args.owners, args.threshold, contracts.fallbackHandler.address)
   return {
-    ...args,
+    ...rest,
     contracts,
     initializer,
     to: contracts.factory.address,

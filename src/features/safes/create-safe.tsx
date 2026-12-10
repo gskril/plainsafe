@@ -19,7 +19,7 @@ import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import { useKeyed } from '@/lib/keyed-store'
 import { useResolvedAddress } from '@/queries/ens'
-import { useCreationCheck } from '@/queries/safes'
+import { useCreationCheck, useCreationVersion } from '@/queries/safes'
 import { useChain, useLoadedSettings } from '@/queries/settings'
 import { AddTabs, ChainPicker } from './add-safe'
 import {
@@ -67,9 +67,17 @@ export function CreateSafe() {
   const addresses = owners.map((o) => o.address)
   const complete = addresses.every((a): a is Address => !!a)
   const problem = complete ? ownersProblem(addresses, t) : undefined
+  // The newest Safe version deployed on the chain; the predicted address depends on it
+  const version = useCreationVersion(chainId)
   const plan =
-    chainId !== undefined && complete && !problem
-      ? planCreation({ chainId, owners: addresses, threshold: t, saltNonce })
+    chainId !== undefined && version.data && complete && !problem
+      ? planCreation({
+          chainId,
+          version: version.data,
+          owners: addresses,
+          threshold: t,
+          saltNonce,
+        })
       : undefined
 
   // Any edit goes back to the form: the review is always of what's shown
@@ -158,6 +166,14 @@ export function CreateSafe() {
             />
           </div>
           {problem && <p className="text-sm text-destructive">{problem}</p>}
+          {version.isLoading && (
+            <p className="text-sm text-muted-foreground">
+              Checking Safe's contracts on this chain…
+            </p>
+          )}
+          {version.error && (
+            <p className="text-sm text-destructive">{describeError(version.error)}</p>
+          )}
           {!reviewing && (
             <Button type="submit" className="self-start" disabled={!plan}>
               Review

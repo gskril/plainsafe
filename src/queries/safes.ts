@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Address } from 'viem'
 import type { CreationPlan } from '@/core/create-safe'
 import { run } from '@/effect/run'
-import { checkCreation } from '@/features/safes/create-program'
+import { checkCreation, creationVersion } from '@/features/safes/create-program'
 import { loadSafe } from '@/features/safes/load-safe'
 import {
   listAddressBook,
@@ -92,6 +92,20 @@ export function useRemoveLabel() {
     mutationFn: ({ chainId, address }: { chainId: number | '*'; address: string }) =>
       run(removeLabel(chainId, address)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: keys.addressBook() }),
+  })
+}
+
+/**
+ * SPEC §3.14: which version a new Safe on this chain gets. Read once per chain and session, so the
+ * predicted address (which depends on it) can't change under a form that's being sent.
+ */
+export function useCreationVersion(chainId: number | undefined) {
+  return useQuery({
+    queryKey: keys.creationVersion(chainId ?? 0),
+    queryFn: () => run(creationVersion(chainId as number)),
+    enabled: chainId !== undefined,
+    staleTime: Number.POSITIVE_INFINITY,
+    gcTime: Number.POSITIVE_INFINITY,
   })
 }
 

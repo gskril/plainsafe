@@ -351,9 +351,11 @@ Agreed 2026-09-26. `#/add/new`, a tab on the Add a Safe screen.
 
 1. **The form:** chain (or "Other chain…"), owners (addresses or ENS names; the first is prefilled with the connected wallet), signatures needed, and an optional name for the address book.
    - Owners are checked before anything else: at least one, no duplicates (in any case), no zero address or `0x…01` sentinel, and a threshold from 1 to the number of owners (the Safe's own `GS200`–`GS204`).
-2. **Which contracts:** always **v1.4.1**, the canonical deployment, from the bundled safe-deployments table (§4.2):
+2. **Which contracts:** the canonical deployment of the **newest version on the chain**, from the bundled safe-deployments table (§4.2). (Changed 2026-12-10 from "always v1.4.1".)
+   - **v1.5.0** when its factory, singleton and fallback handler all have the official code hash on the chain, **otherwise v1.4.1** (v1.5.0 is on about 140 chains, v1.4.1 on about 410). If neither is there, the review names what's missing for v1.4.1.
+   - The choice is read once per chain per session when the chain is picked (`creationVersion`, `features/safes/create-program.ts`), so the predicted address can't change under a form that's being sent.
    - **`Safe` on Mainnet and Sepolia** (the L1 edition), **`SafeL2` on every other chain**. SafeL2 emits an event for each transaction, which indexers rely on there and our history scan uses (§11).
-   - `SafeProxyFactory` 1.4.1 with `createProxyWithNonce`, and the 1.4.1 `CompatibilityFallbackHandler`.
+   - That version's `SafeProxyFactory` with `createProxyWithNonce`, and its `CompatibilityFallbackHandler`. The v1.4.1 and v1.5.0 factories share `createProxyWithNonce` and `ProxyCreation`.
    - `setup()` gets the owners, the threshold and the fallback handler; no modules, no guard, no payment.
    - The `saltNonce` is 32 random bytes, drawn once per form, so the same owners can create more than one Safe.
 3. **Review, before the wallet sees anything** (`src/core/create-safe.ts`, `features/safes/create-program.ts`):
@@ -366,7 +368,7 @@ Agreed 2026-09-26. `#/add/new`, a tab on the Add a Safe screen.
 5. **Afterwards:** the new Safe is loaded and checked like any added Safe (§3.2, §4.2), retrying for a few seconds while the RPC catches up with the receipt. Only a **verified** Safe is saved to My Safes (with its name in the address book, if given), and the app opens its overview.
 6. **If a step after sending fails** (the receipt can't be read, or the new Safe can't be loaded or saved), the creation is **unconfirmed** and the button becomes **Check again**, which picks up from there. Whether the Safe exists is decided by code at the predicted address, not by one transaction's receipt, so it stays right if the wallet replaced the transaction. **Send again** is offered for a dropped transaction; the pre-send checks refuse it once the address is taken. A revert, or a receipt that didn't create the predicted address while nothing is there, goes back to the start. The form is locked while a creation is under way, and stays locked while it is unconfirmed: an edit would change the predicted address and lose Check again for the transaction already sent.
 
-The proxy creation code for each factory is bundled (read from Mainnet by the gen script, §4.2), so the address needs no request. Unit tests predict the addresses of two real Mainnet Safes (one `Safe`, one `SafeL2`) from their creation calls. `test/integration/create-safe-mainnet.test.ts` creates one through `eth_simulateV1` and reads back its owners, threshold and nonce. Checked 2026-09-26 in the browser: a 2-of-3 Safe on a Sepolia fork (verified `Safe` v1.4.1) and on a Base fork (verified `SafeL2` v1.4.1), and a chain without Safe's contracts, which stops at review.
+The proxy creation code for each factory is bundled (read from Mainnet by the gen script, §4.2), so the address needs no request. Unit tests predict the addresses of four real Mainnet Safes (a `Safe` and a `SafeL2` of each version) from their creation calls. `test/integration/create-safe-mainnet.test.ts` creates one of each version through `eth_simulateV1` and reads back its owners, threshold and nonce (passed against Mainnet on 2026-12-10). Checked 2026-09-26 in the browser: a 2-of-3 Safe on a Sepolia fork (verified `Safe` v1.4.1) and on a Base fork (verified `SafeL2` v1.4.1), and a chain without Safe's contracts, which stops at review.
 
 ### 3.15 Working alongside Safe{Wallet} (P1, opt-in)
 
