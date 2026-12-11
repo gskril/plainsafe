@@ -72,9 +72,9 @@ export function CreateSafe() {
   const addresses = owners.map((o) => o.address)
   const complete = addresses.every((a): a is Address => !!a)
   const problem = complete ? ownersProblem(addresses, t) : undefined
-  // The newest Safe version deployed on the chain; the predicted address depends on it. While a
-  // creation is under way or unconfirmed, its version is held, so a refetch (a restore
-  // invalidates every query) can't swap the address, and the lock, under a transaction sent.
+  // The newest Safe version deployed on the chain; the predicted address depends on it. It's held
+  // from Review until the next edit (and edits are locked while a creation is under way), so a
+  // refetch (a restore invalidates every query) can't swap the address under the one reviewed.
   const version = useCreationVersion(chainId)
   const [held, setHeld] = useState<CreateVersion>()
   const chainVersion = held ?? version.data
@@ -95,14 +95,13 @@ export function CreateSafe() {
     (...a: A) => {
       f(...a)
       setReviewing(false)
+      setHeld(undefined)
     }
   const setOwner = (id: number, patch: Partial<OwnerInput>) =>
     setOwners((list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)))
   // While a creation is under way, or sent and not yet confirmed, the form is locked: its review
   // must stay the one being sent
   const busy = locksForm(useKeyed(creations, plan ? creationKey(plan) : ''))
-  const planVersion = plan?.contracts.version
-  useEffect(() => setHeld(busy ? planVersion : undefined), [busy, planVersion])
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">
@@ -112,7 +111,9 @@ export function CreateSafe() {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (plan) setReviewing(true)
+          if (!plan) return
+          setHeld(plan.contracts.version)
+          setReviewing(true)
         }}
       >
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">

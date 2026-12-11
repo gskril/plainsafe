@@ -353,7 +353,8 @@ Agreed 2026-09-26. `#/add/new`, a tab on the Add a Safe screen.
    - Owners are checked before anything else: at least one, no duplicates (in any case), no zero address or `0x…01` sentinel, and a threshold from 1 to the number of owners (the Safe's own `GS200`–`GS204`).
 2. **Which contracts:** the canonical deployment of the **newest version on the chain**, from the bundled safe-deployments table (§4.2). (Changed 2026-12-10 from "always v1.4.1".)
    - **v1.5.0** when its factory, singleton and fallback handler all have the official code hash on the chain, **otherwise v1.4.1** (v1.5.0 is on about 140 chains, v1.4.1 on about 410). If neither is there, the review names what's missing for v1.4.1.
-   - The choice is read once per chain per session when the chain is picked (`creationVersion`, `features/safes/create-program.ts`), so the predicted address can't change under a form that's being sent.
+   - The choice is read when the chain is picked (`creationVersion`, `features/safes/create-program.ts`): only v1.5.0's three contracts are read; the v1.4.1 fallback is checked by the review. Reads are cached for the session and can be retried if they fail.
+   - The version is **held from Review until the next edit**, and edits are locked while a creation is under way, so a refetch (a restore invalidates every query) can't change the predicted address under the one reviewed and sent.
    - **`Safe` on Mainnet and Sepolia** (the L1 edition), **`SafeL2` on every other chain**. SafeL2 emits an event for each transaction, which indexers rely on there and our history scan uses (§11).
    - That version's `SafeProxyFactory` with `createProxyWithNonce`, and its `CompatibilityFallbackHandler`. The v1.4.1 and v1.5.0 factories share `createProxyWithNonce` and `ProxyCreation`.
    - `setup()` gets the owners, the threshold and the fallback handler; no modules, no guard, no payment.

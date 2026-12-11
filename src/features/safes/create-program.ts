@@ -32,9 +32,8 @@ const isOfficial = (code: Hex | undefined, codeHash: Hex) =>
 
 /**
  * Which version a new Safe on this chain gets (SPEC §3.14): the newest whose factory, singleton
- * and fallback handler all have the official code hash here. Versions are read newest first, so
- * an older version's reads can't hold up a newer one already found. If none matches, the
- * fallback version, whose review then says what's missing.
+ * and fallback handler all have the official code hash here, else the fallback (v1.4.1). The
+ * fallback isn't read here: the review checks its contracts and says what's missing.
  */
 export const creationVersion = (chainId: number) =>
   Effect.gen(function* () {
@@ -42,6 +41,7 @@ export const creationVersion = (chainId: number) =>
     const client = yield* rpc.client(chainId, 'create')
     const endpoint = endpointOf(yield* rpc.chain(chainId))
     for (const version of CREATE_VERSIONS) {
+      if (version === FALLBACK_CREATE_VERSION) break
       const list = contractList(creationContracts(chainId, version))
       const codes = yield* rpcCall(endpoint, () =>
         Promise.all(list.map(([, c]) => client.getCode({ address: c.address }))),
