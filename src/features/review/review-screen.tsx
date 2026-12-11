@@ -8,7 +8,7 @@ import { TooltipButton } from '@/components/tooltip-button'
 import { Button } from '@/components/ui/button'
 import { describeCall, tokenLookup } from '@/core/describe'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
-import type { Banner } from '@/core/safety-rules'
+import { type Banner, nonceBanner } from '@/core/safety-rules'
 import { AuthenticityBadge } from '@/features/safes/authenticity-badge'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { SwapPanel } from '@/features/swap/swap-panel'
@@ -71,9 +71,16 @@ export function ReviewScreen(props: {
     (analysis.decoded
       ? describeCall(tx, analysis.decoded, safeAddress, currency, tokenLookup(tokens))
       : 'Checking…')
-  const banners = props.executed
-    ? analysis.banners?.filter((b) => b.rule !== 'nonce')
-    : analysis.banners
+  // The nonce banner comes from the Safe alone, so it shows even if the target can't be inspected.
+  // A recorded execution's callout stands in for it.
+  const nonce =
+    !props.executed && safe.data?.nonce !== undefined
+      ? nonceBanner(tx.nonce, safe.data.nonce)
+      : undefined
+  const banners = [
+    ...(analysis.banners?.filter((b) => b.rule !== 'nonce') ?? []),
+    ...(nonce ? [nonce] : []),
+  ]
   const decodedView = analysis.decoded && (
     <DecodedView
       chainId={chainId}
@@ -123,7 +130,7 @@ export function ReviewScreen(props: {
 
       {/* 4. Safety banners come first so they can't be missed */}
       {props.executed}
-      {banners && <SafetyBanners banners={banners} />}
+      {banners.length > 0 && <SafetyBanners banners={banners} />}
       {(inspection.error || innerFailures.length > 0) && (
         <div className="flex flex-col items-start gap-1 text-sm" data-testid="inspection-error">
           {inspection.error && (

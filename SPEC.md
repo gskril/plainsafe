@@ -190,7 +190,7 @@ Every transaction is reviewed on the same screen, whether you built it or import
    - **ENS calls** say what they change ("Set a name's ETH and default EVM addresses to 0x3AF5…Cbed", "Create or update a subname, owned by this Safe", "Renew "name.eth" for 5 years"); strings from the calldata are quoted and cut at 40 characters.
    - Otherwise the function name ("Call setApprovalForAll on 0x0000…2e1e").
 3. **Details:** decoded fields at their trust level (§7.1), with raw fields folded away.
-4. **Safety banners** (§7.4) and **whatsabi checks** (§7.3). Once the package's execution is recorded (§3.8), the **Executed** callout leads them, in place of the "nonce already used" banner. A used nonce is said once, by that banner, not again by Sign or Execute.
+4. **Safety banners** (§7.4) and **whatsabi checks** (§7.3). Once the package's execution is recorded (§3.8), the **Executed** callout leads them, in place of the "nonce already used" banner. A used nonce is said once, by that banner, not again by Sign or Execute. The nonce banner needs only the Safe, so it shows even when the target can't be inspected.
 5. **Simulation** (§7.5): success with balance changes, predicted failure, or a warning that it isn't available. A transaction that has executed, or whose nonce is used, isn't simulated and the panel isn't shown; a swap's panel (§3.13) keeps what was signed but drops the live quote (added 2026-12-11).
 6. **The three hashes**, with copy buttons: domain hash, message hash, and safeTxHash. A note tells signers to compare them with their wallet or device screen and an independent tool such as `safe-tx-hashes-util`.
 7. **Signature progress** (for example "1 of 2"): owners listed with signed ✓, not signed, or "signature from non-owner (ignored)."
@@ -336,6 +336,7 @@ Covered in §10.
   - At review time and again just before executing, get a **fresh quote** and show *current quote vs. the signed minimum*. The review screen finds the swap by decoding the router call (a direct call, or the one router call in a MultiSend batch; only the shapes this app builds) and re-quotes exactly that route every 30 seconds while it's open, so the quote next to Execute is current.
   - If the fresh quote is below the minimum, the level-1 simulation (§7.5) predicts a revert, which shows red.
   - A passed deadline is red: *"This swap expired. Create a new one."*
+  - Once the swap has executed or its nonce is used, the panel shows only what was signed: no quote, no expiry warning and no front-running hint (added 2026-12-11).
 - **Front-running:** when executing a swap, a hint suggests sending it through a private RPC in the wallet (for example MEV Blocker's).
 - **Rendering: our own decoder (agreed 2026-09-26).** The registry has **no descriptor for any Universal Router** (only SwapRouter02 and Permit2's EIP-712), so clear signing can't render swaps.
   - A call to this chain's Universal Router (from the bundled table) is decoded **command by command** by `src/core/uniswap.ts`: `V3_SWAP_EXACT_IN`, `WRAP_ETH`, `UNWRAP_WETH`, `SWEEP`, and `V4_SWAP` with `SWAP_EXACT_IN`, `SWAP_EXACT_IN_SINGLE`, `SETTLE_ALL` and `TAKE_ALL`. It shows as level 3, "Decoded (Universal Router 2.2.0, decoded by Plain Safe)", in plain language ("Swap 0.01 ETH for at least 322.75 USDC… to the caller (this Safe)"), with each recipient labeled relative to the Safe.
