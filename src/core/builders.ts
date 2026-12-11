@@ -40,30 +40,21 @@ export function nextNonce(onchainNonce: bigint, queued: readonly bigint[]): bigi
   return highest + 1n > onchainNonce ? highest + 1n : onchainNonce
 }
 
-export const sendNative = (to: Address, value: bigint): TxCall => ({
-  to: getAddress(to),
-  value,
-  data: '0x',
-  operation: 0,
-})
-
-export const sendErc20 = (token: Address, to: Address, amount: bigint): TxCall => ({
-  to: getAddress(token),
-  value: 0n,
-  data: encodeFunctionData({
-    abi: erc20Abi,
-    functionName: 'transfer',
-    args: [getAddress(to), amount],
-  }),
-  operation: 0,
-})
-
 export const contractCall = (to: Address, value: bigint, data: Hex): TxCall => ({
   to: getAddress(to),
   value,
   data,
   operation: 0,
 })
+
+export const sendNative = (to: Address, value: bigint) => contractCall(to, value, '0x')
+
+export const sendErc20 = (token: Address, to: Address, amount: bigint) =>
+  contractCall(
+    token,
+    0n,
+    encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [getAddress(to), amount] }),
+  )
 
 /** The owner before `owner` in the linked list, as `getOwners()` orders it (SPEC §3.3). */
 export function prevOwner(owners: readonly Address[], owner: Address): Address {
@@ -175,5 +166,5 @@ export function ownerChangeCall(
         })
     }
   })()
-  return { to: getAddress(safe), value: 0n, data, operation: 0 }
+  return contractCall(safe, 0n, data)
 }

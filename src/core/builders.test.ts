@@ -6,6 +6,7 @@ import {
   completeTx,
   isCancel,
   nextNonce,
+  type OwnerChange,
   ownerChangeCall,
   ownerChangeProblem,
   prevOwner,
@@ -92,37 +93,23 @@ describe('owner management', () => {
   })
 
   it('rejects changes the Safe would reject', () => {
-    expect(ownerChangeProblem(safe, owners, 2n, { kind: 'add', owner: A, threshold: 2n })).toMatch(
-      /already/,
-    )
-    expect(
-      ownerChangeProblem(safe, owners, 2n, { kind: 'add', owner: safe, threshold: 2n }),
-    ).toMatch(/cannot/)
-    expect(
-      ownerChangeProblem(safe, owners, 2n, { kind: 'add', owner: SENTINEL, threshold: 2n }),
-    ).toMatch(/cannot/)
-    expect(
-      ownerChangeProblem(safe, owners, 2n, { kind: 'remove', owner: B, threshold: 3n }),
-    ).toMatch(/more than/)
-    expect(ownerChangeProblem(safe, owners, 2n, { kind: 'threshold', threshold: 0n })).toMatch(
-      /at least 1/,
-    )
-    expect(ownerChangeProblem(safe, [A], 1n, { kind: 'remove', owner: A, threshold: 1n })).toMatch(
-      /at least one/,
-    )
-    expect(
-      ownerChangeProblem(safe, owners, 2n, { kind: 'swap', oldOwner: D, newOwner: C }),
-    ).toMatch(/Not an owner/)
-    expect(
-      ownerChangeProblem(safe, owners, 2n, { kind: 'add', owner: D, threshold: 3n }),
-    ).toBeUndefined()
+    const problem = (change: OwnerChange, current = owners, threshold = 2n) =>
+      ownerChangeProblem(safe, current, threshold, change)
+    expect(problem({ kind: 'add', owner: A, threshold: 2n })).toMatch(/already/)
+    expect(problem({ kind: 'add', owner: safe, threshold: 2n })).toMatch(/cannot/)
+    expect(problem({ kind: 'add', owner: SENTINEL, threshold: 2n })).toMatch(/cannot/)
+    expect(problem({ kind: 'remove', owner: B, threshold: 3n })).toMatch(/more than/)
+    expect(problem({ kind: 'threshold', threshold: 0n })).toMatch(/at least 1/)
+    expect(problem({ kind: 'remove', owner: A, threshold: 1n }, [A], 1n)).toMatch(/at least one/)
+    expect(problem({ kind: 'swap', oldOwner: D, newOwner: C })).toMatch(/Not an owner/)
+    expect(problem({ kind: 'add', owner: D, threshold: 3n })).toBeUndefined()
   })
 })
 
 describe('cancel (P1)', () => {
-  const safe = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1' as const
+  const tx = cancelTx(safe, 7n)
+
   it('is a 0-value, empty call from the Safe to itself at the same nonce', () => {
-    const tx = cancelTx(safe, 7n)
     expect(tx).toMatchObject({ to: safe, value: 0n, data: '0x', operation: 0, nonce: 7n })
     expect(isCancel(safe, tx)).toBe(true)
     expect(isCancel(safe, { ...tx, value: 1n })).toBe(false)
@@ -132,7 +119,6 @@ describe('cancel (P1)', () => {
   })
 
   it('raises no safety banners at the current nonce', () => {
-    const tx = cancelTx(safe, 7n)
     expect(
       safetyBanners({
         safe,
