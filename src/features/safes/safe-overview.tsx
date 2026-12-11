@@ -32,6 +32,7 @@ import { describeError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useEnsName } from '@/queries/ens'
 import {
+  useAddressBook,
   useLabelOf,
   useRemoveLabel,
   useRemoveSafe,
@@ -50,7 +51,15 @@ import { useSafeParams } from './use-safe-params'
 export function SafeOverview() {
   const target = useSafeParams()
   if (!target) return <NotFound />
-  return <Overview chainId={target.chainId} address={target.address} />
+  // Keyed so moving to another Safe (Back/Forward) starts fresh: a rename in progress for one
+  // Safe must never be saved onto the next
+  return (
+    <Overview
+      key={`${target.chainId}:${target.address.toLowerCase()}`}
+      chainId={target.chainId}
+      address={target.address}
+    />
+  )
 }
 
 function Overview({ chainId, address }: { chainId: number; address: Address }) {
@@ -74,6 +83,7 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
   // Set when Rename is picked, so the closing menu moves focus to the name field, not its trigger
   const focusRename = useRef(false)
   const nameField = useRef<HTMLInputElement>(null)
+  const menuTrigger = useRef<HTMLButtonElement>(null)
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">
@@ -85,9 +95,12 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
               ref={nameField}
               chainId={chainId}
               address={address}
-              label={label}
-              placeholder={ens.data ?? 'Safe'}
-              onDone={() => setRenaming(false)}
+              fallback={ens.data ?? 'Safe'}
+              onDone={(fromKeyboard) => {
+                setRenaming(false)
+                // Enter or Escape removes the focused field: hand focus back to the menu button
+                if (fromKeyboard) requestAnimationFrame(() => menuTrigger.current?.focus())
+              }}
             />
           ) : (
             <h1
@@ -115,7 +128,7 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
         </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="More">
+            <Button ref={menuTrigger} variant="outline" size="icon" aria-label="More">
               <Ellipsis />
             </Button>
           </DropdownMenuTrigger>
@@ -220,57 +233,87 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
 /**
  * Renames the Safe in place. The name is an address book label for this chain (SPEC §3.12), so
  * it shows wherever the address appears. Enter or leaving the field saves, Escape cancels, and an
- * empty name removes this chain's label.
+ * empty name removes this chain's label. A label for all chains is never changed here: naming the
+ * Safe overrides it on this chain, and clearing the override shows it again.
  */
 function RenameField({
   ref,
   chainId,
   address,
-  label,
-  placeholder,
+  fallback,
   onDone,
 }: {
   ref: Ref<HTMLInputElement>
   chainId: number
   address: Address
-  label: string | undefined
-  placeholder: string
-  onDone: () => void
+  /** What the title shows with no label at all: the ENS name, else "Safe" */
+  fallback: string
+  onDone: (fromKeyboard: boolean) => void
 }) {
+  const entries = useAddressBook().data?.entries ?? []
+  const a = address.toLowerCase()
+  const labelOn = (on: number | '*') =>
+    entries.find((e) => e.chainId === on && e.address.toLowerCase() === a)?.label
+  const own = labelOn(chainId)
+  const allChains = labelOn('*')
   const setLabels = useSetLabels()
   const removeLabel = useRemoveLabel()
-  const [text, setText] = useState(label ?? '')
+  const [text, setText] = useState(own ?? allChains ?? '')
   // Enter, then the blur that follows, would otherwise save twice
-  const finished = useRef(false)
-  const finish = () => {
-    finished.current = true
-    onDone()
-  }
-  const save = () => {
-    if (finished.current) return
-    finished.current = true
+  const busy = useRef(false)
+  const pending = setLabels.isPending || removeLabel.isPending
+  const error = setLabels.error ?? removeLabel.error
+  const save = (fromKeyboard: boolean) => {
+    if (busy.current) return
     const next = text.trim()
-    if (next === (label ?? '')) return onDone()
-    if (next) setLabels.mutate([{ chainId, address, label: next }], { onSettled: onDone })
-    else removeLabel.mutate({ chainId, address }, { onSettled: onDone })
+    const unchanged = next ? next === (own ?? allChains) : own === undefined
+    if (unchanged) return onDone(fromKeyboard)
+    busy.current = true
+    // A failed write keeps the field open with the draft, so it can be retried
+    const callbacks = {
+      onSuccess: () => onDone(fromKeyboard),
+      onError: () => {
+        busy.current = false
+      },
+    }
+    if (next) setLabels.mutate([{ chainId, address, label: next }], callbacks)
+    else removeLabel.mutate({ chainId, address }, callbacks)
   }
   return (
-    <Input
-      ref={ref}
-      aria-label="Safe name"
-      className="h-9 text-xl font-semibold md:text-xl"
-      maxLength={64}
-      placeholder={placeholder}
-      value={text}
-      disabled={setLabels.isPending || removeLabel.isPending}
-      onChange={(e) => setText(e.target.value)}
-      onFocus={(e) => e.target.select()}
-      onBlur={save}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') save()
-        if (e.key === 'Escape') finish()
-      }}
-    />
+    <div className="flex flex-col gap-1">
+      <Input
+        ref={ref}
+        aria-label="Safe name"
+        className="h-9 text-xl font-semibold md:text-xl"
+        maxLength={64}
+        placeholder={allChains ?? fallback}
+        value={text}
+        readOnly={pending}
+        aria-invalid={error ? true : undefined}
+        onChange={(e) => setText(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={() => save(false)}
+        onKeyDown={(e) => {
+          // Enter and Escape also confirm or dismiss an input method's candidates
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Enter') save(true)
+          if (e.key === 'Escape') {
+            busy.current = true
+            onDone(true)
+          }
+        }}
+      />
+      {error && (
+        <p className="text-sm text-destructive" role="alert">
+          Couldn't save the name: {describeError(error)}
+        </p>
+      )}
+      {allChains && !error && (
+        <p className="text-xs text-muted-foreground">
+          Named "{allChains}" on all chains. Clear the field to use that name here.
+        </p>
+      )}
+    </div>
   )
 }
 
