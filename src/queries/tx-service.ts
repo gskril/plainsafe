@@ -59,12 +59,15 @@ export function useTxServicePull(snapshot: SafeSnapshot | undefined) {
   })
 }
 
-/** "Check once": one pull with the capability off, stored where useTxServicePull reads it. */
-export function useTxServiceCheckOnce() {
+/** A pull the user asked for, given the cached one and stored where useTxServicePull reads it. */
+function useManualPull(
+  pull: (s: SafeSnapshot, current: PullResult | undefined) => Promise<PullResult>,
+) {
   const on = useTxServiceOn()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (snapshot: SafeSnapshot) => once(on, () => run(pullFromService(snapshot))),
+    mutationFn: (s: SafeSnapshot) =>
+      once(on, () => pull(s, queryClient.getQueryData<PullResult>(pullKey(s)))),
     onSuccess: (result, s) => queryClient.setQueryData(pullKey(s), result),
     // Even a failed pull may have saved some packages before it stopped
     onSettled: (_, __, s) =>
@@ -72,25 +75,18 @@ export function useTxServiceCheckOnce() {
   })
 }
 
+/** "Check once": one pull with the capability off. */
+export const useTxServiceCheckOnce = () => useManualPull((s) => run(pullFromService(s)))
+
 /**
  * "Load more": one request for the next page after what the queue already read, merged into the
  * cached pull. Never automatic; the next scheduled pull starts again from the first page.
  */
-export function useTxServiceLoadMore() {
-  const on = useTxServiceOn()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (snapshot: SafeSnapshot) => {
-      const current = queryClient.getQueryData<PullResult>(pullKey(snapshot))
-      const next = await once(on, () => run(pullFromService(snapshot, current?.checked ?? 0)))
-      return current ? mergePulls(current, next) : next
-    },
-    onSuccess: (result, s) => queryClient.setQueryData(pullKey(s), result),
-    // Even a failed pull may have saved some packages before it stopped
-    onSettled: (_, __, s) =>
-      queryClient.invalidateQueries({ queryKey: keys.packages(s.chainId, s.address) }),
+export const useTxServiceLoadMore = () =>
+  useManualPull(async (s, current) => {
+    const next = await run(pullFromService(s, current?.checked ?? 0))
+    return current ? mergePulls(current, next) : next
   })
-}
 
 export function usePostToTxService() {
   const on = useTxServiceOn()
