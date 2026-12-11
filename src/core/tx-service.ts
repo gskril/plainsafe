@@ -3,7 +3,7 @@
 // the service is untrusted and goes through verifyPackage like any shared package.
 
 import { Either, Schema } from 'effect'
-import { type Address, getAddress, type Hex, isAddress, isHex, zeroAddress } from 'viem'
+import { type Address, getAddress, type Hex, isAddress, zeroAddress } from 'viem'
 import type { PackageSignature, SafeTxPackage } from '@/schemas/package'
 import { type ServiceConfirmation, ServiceTx } from '@/schemas/tx-service'
 import { makePackage, SUPPORTED_PACKAGE_VERSIONS } from './package'
@@ -180,14 +180,13 @@ export function packageFromService(
   t: ServiceTx,
 ): { pkg: SafeTxPackage; skipped: number } {
   const { signatures, skipped } = serviceSignatures(t.confirmations)
-  const note = serviceNote(t.origin)
   const pkg = makePackage({
     chainId,
     safe: getAddress(t.safe),
     safeVersion,
     tx: serviceSafeTx(t),
     signatures,
-    note,
+    note: serviceNote(t.origin),
   })
   return { pkg, skipped }
 }
@@ -236,8 +235,7 @@ export function parseSafeWalletLink(text: string): SafeWalletLink | undefined {
   const m = /^multisig_(0x[0-9a-fA-F]{40})_(0x[0-9a-fA-F]{64})$/.exec(id)
   if (!chainId || !address || !isAddress(address, { strict: false }) || !m) return undefined
   if (m[1]?.toLowerCase() !== address.toLowerCase()) return undefined
-  const safeTxHash = m[2] as Hex
-  return isHex(safeTxHash) ? { chainId, safe: getAddress(address), safeTxHash } : undefined
+  return { chainId, safe: getAddress(address), safeTxHash: m[2] as Hex }
 }
 
 // ---------- posting ----------
