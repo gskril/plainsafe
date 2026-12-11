@@ -1,5 +1,5 @@
 // The only module that opens IndexedDB (SPEC §9.5). One database, one object store per domain.
-import { type IDBPDatabase, type IDBPTransaction, openDB } from 'idb'
+import { type IDBPDatabase, openDB } from 'idb'
 
 const DB_NAME = 'plainsafe'
 
@@ -35,13 +35,12 @@ export const USER_DATA_STORES: readonly StoreName[] = [
 ]
 
 type Db = IDBPDatabase<unknown>
-type UpgradeTx = IDBPTransaction<unknown, string[], 'versionchange'>
 
 /**
  * Explicit migrations, one per database version. Never edit a shipped migration; add a new one.
  * Records use out-of-line keys such as `chainId:address` (SPEC §9.5 store table).
  */
-const MIGRATIONS: ReadonlyArray<(db: Db, tx: UpgradeTx) => void> = [
+const MIGRATIONS: ReadonlyArray<(db: Db) => void> = [
   // v1: every store
   (db) => {
     for (const name of V1_STORES) db.createObjectStore(name)
@@ -66,8 +65,8 @@ let dbPromise: Promise<Db> | undefined
 
 function openDatabase(): Promise<Db> {
   dbPromise ??= openDB(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion, _newVersion, tx) {
-      for (let v = oldVersion; v < MIGRATIONS.length; v++) MIGRATIONS[v]?.(db, tx)
+    upgrade(db, oldVersion) {
+      for (const migrate of MIGRATIONS.slice(oldVersion)) migrate(db)
     },
     blocking() {
       // Another tab needs a newer version: close so it can upgrade, and reopen on next use.
@@ -87,13 +86,11 @@ export interface Backend {
   getAll(store: StoreName): Promise<ReadonlyArray<{ key: string; value: unknown }>>
   put(store: StoreName, key: string, value: unknown): Promise<void>
   delete(store: StoreName, key: string): Promise<void>
-  clear(store: StoreName): Promise<void>
   /** Records whose key starts with `prefix`. */
   getPrefix(
     store: StoreName,
     prefix: string,
   ): Promise<ReadonlyArray<{ key: string; value: unknown }>>
-  deletePrefix(store: StoreName, prefix: string): Promise<void>
   /** Several writes in one transaction: all of them happen, or none. */
   putMany(writes: ReadonlyArray<{ store: StoreName; key: string; value: unknown }>): Promise<void>
 }
@@ -120,13 +117,7 @@ export const idbBackend: Backend = {
   async delete(store, key) {
     await (await openDatabase()).delete(store, key)
   },
-  async clear(store) {
-    await (await openDatabase()).clear(store)
-  },
   getPrefix: (store, prefix) => rows(store, prefixRange(prefix)),
-  async deletePrefix(store, prefix) {
-    await (await openDatabase()).delete(store, prefixRange(prefix))
-  },
   async putMany(writes) {
     if (writes.length === 0) return
     const stores = [...new Set(writes.map((w) => w.store))]

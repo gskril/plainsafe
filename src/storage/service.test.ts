@@ -80,7 +80,7 @@ describe('settings store', () => {
 })
 
 describe('prefix reads and batched writes', () => {
-  it('reads and deletes by key prefix, and writes several stores at once', async () => {
+  it('reads by key prefix, and writes several stores at once', async () => {
     const { run } = setup()
     const r = await run(
       Effect.gen(function* () {
@@ -92,12 +92,11 @@ describe('prefix reads and batched writes', () => {
           write('cache_rpc_caps', '1:0xabc', Label, { label: 'cp' }),
         ])
         const abc = yield* s.getAllWithPrefix('cache_descriptors', '1:0xabc:', Label)
-        yield* s.removePrefix('cache_descriptors', '1:0xabc:')
-        const after = yield* s.getAll('cache_descriptors', Label)
+        const all = yield* s.getAll('cache_descriptors', Label)
         const cp = yield* s.get('cache_rpc_caps', '1:0xabc', Label)
         return {
           abc: abc.records.map((x) => x.value.label),
-          after: after.records.map((x) => x.key),
+          all: all.records.map((x) => x.key),
           cp,
         }
       }),
@@ -105,7 +104,7 @@ describe('prefix reads and batched writes', () => {
     expect(r._tag).toBe('Right')
     if (r._tag !== 'Right') return
     expect(r.right.abc).toEqual(['a', 'b'])
-    expect(r.right.after).toEqual(['1:0xdef:12:0'])
+    expect(r.right.all).toEqual(['1:0xabc:10:0', '1:0xabc:11:3', '1:0xdef:12:0'])
     expect(Option.getOrNull(r.right.cp)).toEqual({ label: 'cp' })
   })
 
