@@ -1,24 +1,16 @@
 // What saving the builder's draft hands to useSignAndSave (SPEC §9.4). Pure, so the owner
 // context it passes along is testable without rendering the screen.
-import type { Address } from 'viem'
 import { makePackage } from '@/core/package'
 import type { Draft } from '@/features/builder/draft'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
-import type { SafeTxPackage } from '@/schemas/package'
-
-export interface DraftSaveInput {
-  readonly pkg: SafeTxPackage
-  readonly withSignature: boolean
-  /** The Safe's current owners, so a stored record's non-owner signatures can't block the save. */
-  readonly owners: readonly Address[] | undefined
-}
+import type { SaveInput } from './use-sign-and-save'
 
 /** The package and owner set to save for a draft, or undefined while the Safe isn't verified. */
 export function draftSaveInput(
   draft: Draft,
   safe: SafeSnapshot | undefined,
   withSignature: boolean,
-): DraftSaveInput | undefined {
+): SaveInput | undefined {
   if (safe?.authenticity.status !== 'verified') return undefined
   const pkg = makePackage({
     chainId: draft.chainId,

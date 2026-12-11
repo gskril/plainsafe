@@ -9,6 +9,13 @@ import { useSavePackage } from '@/queries/packages'
 import type { SafeTxPackage } from '@/schemas/package'
 import { useSignSafeTx } from '@/wallet/use-sign'
 
+export interface SaveInput {
+  readonly pkg: SafeTxPackage
+  readonly withSignature: boolean
+  /** The Safe's current owners, so a stored record's non-owner signatures can't block the save. */
+  readonly owners?: readonly Address[] | undefined
+}
+
 /**
  * `onSaved` runs once the package is stored, even if the screen has closed meanwhile (the wallet
  * prompt can outlast it): a callback passed to `mutate` would only run while it's still open.
@@ -22,16 +29,7 @@ export function useSignAndSave(
   const sign = useSignSafeTx()
   const save = useSavePackage('created')
   return useMutation({
-    mutationFn: async ({
-      pkg,
-      withSignature,
-      owners,
-    }: {
-      pkg: SafeTxPackage
-      withSignature: boolean
-      /** The Safe's current owners, so stored non-owner signatures can't block this one. */
-      owners?: readonly Address[] | undefined
-    }) => {
+    mutationFn: async ({ pkg, withSignature, owners }: SaveInput) => {
       const added = withSignature ? [await sign.mutateAsync({ chainId, safe, tx })] : []
       const signatures = mergeSignatures(pkg.signatures, added, owners)
       const v = await verifyPackage({ ...pkg, signatures })
