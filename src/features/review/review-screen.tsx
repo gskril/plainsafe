@@ -11,6 +11,7 @@ import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
 import { type Banner, nonceBanner } from '@/core/safety-rules'
 import { AuthenticityBadge } from '@/features/safes/authenticity-badge'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
+import { ProposerNote } from '@/features/share/offline'
 import { SwapPanel } from '@/features/swap/swap-panel'
 import { describeError } from '@/lib/errors'
 import { useClearSigning } from '@/queries/clear-signing'
@@ -121,12 +122,7 @@ export function ReviewScreen(props: {
       <h1 className="text-xl font-semibold" data-testid="summary">
         {summary}
       </h1>
-      {props.note && (
-        <p className="rounded-lg border border-dashed p-3 text-sm">
-          <span className="font-medium">Proposer's note (unverified): </span>
-          {props.note}
-        </p>
-      )}
+      {props.note && <ProposerNote note={props.note} />}
 
       {/* 4. Safety banners come first so they can't be missed */}
       {props.executed}
@@ -220,7 +216,7 @@ export function ReviewScreen(props: {
   )
 }
 
-function Folded({ title, children }: { title: string; children: ReactNode }) {
+export function Folded({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="rounded-lg border px-4 py-2 text-sm">
       <summary className="cursor-pointer text-muted-foreground">{title}</summary>

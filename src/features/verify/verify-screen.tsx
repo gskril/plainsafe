@@ -18,6 +18,7 @@ import { safeTxHashes } from '@/core/safe-tx'
 import { WhatsabiChecks } from '@/features/review/checks'
 import { ClearSigningView } from '@/features/review/clear-signing-view'
 import { HashesPanel } from '@/features/review/hashes'
+import { Folded } from '@/features/review/review-screen'
 import { TxFields } from '@/features/review/tx-fields'
 import { clearSigningSummary } from '@/features/review/tx-summary'
 import { AuthenticityBadge } from '@/features/safes/authenticity-badge'
@@ -242,12 +243,9 @@ function VerifyResult({ parsed, pkg }: { parsed: Parsed; pkg?: VerifiedPackage |
           currency={currency}
         />
         {clear.data && (
-          <details className="rounded-lg border px-4 py-2 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">Clear-signing view</summary>
-            <div className="mt-3 mb-2">
-              <ClearSigningView chainId={chainId} result={clear.data} />
-            </div>
-          </details>
+          <Folded title="Clear-signing view">
+            <ClearSigningView chainId={chainId} result={clear.data} />
+          </Folded>
         )}
         {pkg && <OfflineSignatures pkg={pkg} />}
         <TxFields chainId={chainId} tx={tx} />
