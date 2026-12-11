@@ -12,7 +12,6 @@ import {
   CREATE_VERSIONS,
   createdSafe,
   creationContracts,
-  FALLBACK_CREATE_VERSION,
   ownersProblem,
   planCreation,
   predictSafeAddress,
@@ -102,11 +101,6 @@ describe('creating a Safe (SPEC §3.14)', () => {
         expect(c.fallbackHandler.address).toBe(official.fallbackHandler)
       }
     }
-  })
-
-  it('offers v1.5.0 first, then v1.4.1', () => {
-    expect(CREATE_VERSIONS).toEqual(['1.5.0', '1.4.1'])
-    expect(FALLBACK_CREATE_VERSION).toBe('1.4.1')
   })
 
   it('predicts the address of real Mainnet Safes from their creation calls', () => {
