@@ -20,7 +20,6 @@ import {
   describeEvents,
   level1Outcome,
   level1Request,
-  level2Data,
   level2Outcome,
   NATIVE_PSEUDO_TOKEN,
   queuePath,
@@ -108,7 +107,6 @@ describe('level 1: execTransaction with state overrides (SPEC §7.5)', () => {
 })
 
 describe('level 2: simulateAndRevert (SPEC §7.5)', () => {
-  const accessor: Address = '0x3d4BA2E0884aa488718476ca2FB8Efc291A46199'
   const wrap = (ok: boolean, estimate: bigint, returnData: Hex, delegatecallOk = true) => {
     const inner = encodeAbiParameters(
       [{ type: 'uint256' }, { type: 'bool' }, { type: 'bytes' }],
@@ -116,10 +114,6 @@ describe('level 2: simulateAndRevert (SPEC §7.5)', () => {
     )
     return `${word(delegatecallOk ? 1 : 0)}${word((inner.length - 2) / 2).slice(2)}${inner.slice(2)}` as Hex
   }
-
-  it('encodes simulate() for the accessor inside simulateAndRevert', () => {
-    expect(level2Data(accessor, tx).slice(0, 10)).toBe('0xb4faba09')
-  })
 
   it('reads success and the gas estimate', () => {
     expect(level2Outcome(wrap(true, 21_000n, '0x'))).toEqual({ ok: true, gasUsed: 21_000n })

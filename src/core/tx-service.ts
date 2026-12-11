@@ -16,7 +16,7 @@ export const TX_SERVICE_ORIGIN = 'https://api.safe.global'
  * Chains Safe runs a Transaction Service for: the EIP-3770 prefix Safe{Wallet} links use, and the
  * service's path on api.safe.global. From safe-config.safe.global/api/v1/chains on 2026-09-29.
  */
-export const TX_SERVICE_CHAINS: Readonly<Record<number, { prefix: string; path: string }>> = {
+const TX_SERVICE_CHAINS: Readonly<Record<number, { prefix: string; path: string }>> = {
   1: { prefix: 'eth', path: 'eth' },
   10: { prefix: 'oeth', path: 'oeth' },
   50: { prefix: 'xdc', path: 'xdc' },

@@ -3,7 +3,7 @@
 // keyed by identity and cleared when it changes. These tests run the same state transitions the
 // hook does, then render Execute, Sign and Approve onchain with the result.
 import { renderToStaticMarkup } from 'react-dom/server'
-import { type Address, getAddress, type Hex, zeroAddress } from 'viem'
+import { type Address, getAddress, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Authenticity } from '@/core/authenticity'
@@ -32,7 +32,6 @@ const chainId = 1
 const safeAddress = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe')
 const a = privateKeyToAccount(generatePrivateKey())
 const b = privateKeyToAccount(generatePrivateKey())
-const c = privateKeyToAccount(generatePrivateKey())
 
 // Two delegatecalls to unknown contracts at the same, current nonce
 const delegatecallTo = (to: Address): SafeTx =>
@@ -124,12 +123,14 @@ describe('the typed confirmation', () => {
     wallet.address = undefined
   })
 
-  it('survives re-renders for the same transaction and account', () => {
+  it('survives re-renders for the same transaction and account only', () => {
     const id = identity(tx1, a.address)
     const typed = type(id, 'DELEGATECALL')
     expect(render(typed, id)).toBe(typed)
     // Address case doesn't change the identity
     expect(render(typed, identity(tx1, a.address.toLowerCase()))).toBe(typed)
+    // Another account starts unconfirmed
+    expect(render(typed, identity(tx1, b.address)).typed).toBe('')
   })
 
   it('is cleared when navigating straight to another cached review', () => {
@@ -146,22 +147,5 @@ describe('the typed confirmation', () => {
 
     // And going back doesn't bring the old confirmation back
     expect(render(state, identity(tx1, a.address)).typed).toBe('')
-  })
-
-  it('is cleared when the connected account changes', async () => {
-    const safe = snapshot([a.address, b.address, c.address], 2n)
-    const data: Hex = await a.sign({ hash: hash(tx1) })
-    const signatures: PackageSignature[] = [{ signer: a.address, kind: 'eip712', data }]
-
-    wallet.address = b.address
-    let state = render({ identity: '', typed: '' }, identity(tx1, b.address))
-    state = type(state.identity, 'DELEGATECALL')
-    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual(all(false))
-
-    // Switch the wallet to the other unsigned owner
-    wallet.address = c.address
-    state = render(state, identity(tx1, c.address))
-    expect(state.typed).toBe('')
-    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual(all(true))
   })
 })

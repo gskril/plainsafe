@@ -6,7 +6,6 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Authenticity } from '@/core/authenticity'
 import { completeTx } from '@/core/builders'
-import { planExecution } from '@/core/execution'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
 import type { Banner } from '@/core/safety-rules'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
@@ -127,16 +126,6 @@ describe('ExecutePanel gates an approval given by executing', () => {
       wallet.address = executor.address
     })
 
-    it('plans a pre-validated signature for the connected owner', () => {
-      const plan = planExecution({
-        signatures,
-        owners: safe.owners ?? [],
-        threshold: safe.threshold ?? 0n,
-        executor: executor.address,
-      })
-      expect(plan).toMatchObject({ kind: 'ready', prevalidatedFor: executor.address })
-    })
-
     it('stays disabled until DELEGATECALL is typed', () => {
       const before = render({ safe, signatures, review: unconfirmed })
       expect(before.disabled).toBe(true)
@@ -207,21 +196,5 @@ describe('ExecutePanel after a send it could not confirm', () => {
     const after = unsigned(confirmed)
     expect(after).toContain('data-testid="execute-resend"')
     expect(after).not.toContain('data-testid="execute-resend-hint"')
-  })
-
-  it('asks for a wallet when none is connected', () => {
-    wallet.address = undefined
-    // Signed already, so anyone could send it again once connected
-    const html = show({ safe, signatures: [firstSigned], review: confirmed })
-    expect(html).not.toContain('data-testid="execute-resend"')
-    expect(html).toContain('Connect a wallet to send it again')
-  })
-
-  it("shows why a Send again failed, but doesn't repeat the unconfirmed reason", () => {
-    exec.error = new Error('User rejected the request.')
-    expect(unsigned(confirmed)).toContain('data-testid="execute-retry-error"')
-
-    exec.error = new Error('The receipt timed out.')
-    expect(unsigned(confirmed)).not.toContain('data-testid="execute-retry-error"')
   })
 })

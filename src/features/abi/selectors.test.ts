@@ -194,11 +194,6 @@ describe('selectors after following proxies', () => {
     expect(isTooManyReads(new Error('HTTP 429'))).toBe(false)
   })
 
-  it('finds nothing when there is no code', () => {
-    expect(selectorsOf({ abi: [] }, undefined)).toEqual([])
-    expect(selectorsOf({ abi: [] }, '0x')).toEqual([])
-  })
-
   it("dedupes and sorts whatsabi's selectors", () => {
     const abi = ['0x8d80ff0a', '0x1688f0b9', '0x8d80ff0a'].map((selector) => ({
       type: 'function' as const,

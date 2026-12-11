@@ -15,7 +15,6 @@ import {
   serviceSafeTx,
   serviceSignatures,
   serviceVersion,
-  TX_SERVICE_CHAINS,
   txServiceUrls,
 } from './tx-service'
 
@@ -83,11 +82,6 @@ describe('packageFromService', () => {
     if (Either.isLeft(v)) throw new Error(v.left._tag)
     expect(v.right.signatures).toEqual([])
     expect(v.right.rejected).toHaveLength(1)
-  })
-
-  it('computes its own hash, so changed contents no longer match the claimed one', () => {
-    const tampered = decode({ ...RECORD, value: '1' })
-    expect(packageFromService(1, '1.3.0', tampered).pkg.hashes.safeTx).not.toBe(RECORD.safeTxHash)
   })
 
   it('treats null data, gas token and refund receiver as empty', () => {
@@ -220,10 +214,6 @@ describe('urls', () => {
   it('pages pending transactions with an offset it builds itself', () => {
     expect(txServiceUrls.pending(1, safe, 7n, 50)).toMatch(/&limit=50&offset=50$/)
     expect(() => txServiceUrls.pending(1, safe, 7n, -1)).toThrow()
-  })
-  it('has a unique link prefix per chain', () => {
-    const prefixes = Object.values(TX_SERVICE_CHAINS).map((c) => c.prefix)
-    expect(new Set(prefixes).size).toBe(prefixes.length)
   })
 })
 

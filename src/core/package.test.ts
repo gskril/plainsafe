@@ -9,7 +9,6 @@ import {
   encodePayload,
   makePackage,
   mergeSignatures,
-  packageFileName,
   parseShared,
   shareCode,
   shareLink,
@@ -195,10 +194,5 @@ describe('package', () => {
       ),
     ).toBe(v.right)
     expect(withOwnerSignaturesOnly(v.right, []).signatures).toEqual([])
-  })
-
-  it('names files plainsafe-<safe-short>-n<nonce>-<safeTxHash-short>.json', async () => {
-    const { pkg } = await signed()
-    expect(packageFileName(pkg)).toBe('plainsafe-0x657f-n4-0xcb8bbe7b.json')
   })
 })

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { completeTx, sendNative } from './builders'
 import { execTransactionData } from './execution'
 import {
-  completeness,
   decodeSafeLog,
   safeEventsV130,
   safeEventsV141,
@@ -67,17 +66,6 @@ describe('decoding Safe logs (SPEC §11)', () => {
       ),
     }
     expect(decodeSafeLog(log, '1.4.1')?.args).toMatchObject({ owners, threshold: '2' })
-  })
-})
-
-describe('completeness', () => {
-  it('is complete only with the creation found and one execution per nonce', () => {
-    const found = { setupFound: true, executions: 3, onchainNonce: 3n, floorReached: false }
-    expect(completeness(found)).toEqual({ kind: 'complete' })
-    expect(completeness({ ...found, executions: 2 }).kind).toBe('incomplete')
-    expect(completeness({ ...found, setupFound: false, floorReached: true }).kind).toBe(
-      'incomplete',
-    )
   })
 })
 

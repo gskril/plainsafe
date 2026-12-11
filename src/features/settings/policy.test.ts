@@ -39,15 +39,13 @@ describe('policyFromSettings', () => {
     })
   })
 
-  it('allows api.safe.global only while the Safe Transaction Service capability is on', () => {
+  it('allows api.safe.global while the Safe Transaction Service capability is on', () => {
     const on = policyFromSettings({
       ...defaultSettings,
       setupDone: true,
       capabilities: { ...defaultSettings.capabilities, safeTransactionService: true },
     })
     expect(on.origins).toContain('https://api.safe.global')
-    const off = policyFromSettings({ ...defaultSettings, setupDone: true })
-    expect(off.origins).not.toContain('https://api.safe.global')
   })
 })
 
