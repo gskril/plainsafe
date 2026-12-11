@@ -19,8 +19,7 @@ export function TxFields({ chainId, tx }: { chainId: number; tx: SafeTx }) {
           {tx.value.toString()}{' '}
           {currency && `(${formatUnits(tx.value, currency.decimals)} ${currency.symbol})`}
         </dd>
-        <dt className="text-muted-foreground">data</dt>
-        <dd className="font-mono text-xs break-all">{tx.data}</dd>
+        <FieldRow name="data" value={tx.data} />
         <dt className="text-muted-foreground">operation</dt>
         <dd>{tx.operation === 0 ? '0 (call)' : '1 (delegatecall)'}</dd>
         {(['safeTxGas', 'baseGas', 'gasPrice'] as const).map((f) => (
