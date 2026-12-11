@@ -31,7 +31,7 @@ import { TxFields } from '@/features/review/tx-fields'
 import { useCallDecoding, useTxSummary } from '@/features/review/tx-summary'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { describeError } from '@/lib/errors'
-import { plural, shortAddress } from '@/lib/format'
+import { plural, sameAddress, shortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useTokenMeta } from '@/queries/contracts'
 import { useExecutedSigners, useExecutingTransaction } from '@/queries/history'
@@ -118,6 +118,8 @@ const Mono = ({ children, title }: { children: ReactNode; title?: string }) => (
   </span>
 )
 
+const INNER_FAILED = <span className="text-destructive">inner call failed</span>
+
 interface RowContext {
   readonly chainId: number
   readonly safe: Address
@@ -189,7 +191,7 @@ function ExecutionRow(props: RowContext & { item: Execution }) {
         title={
           loading ? 'Loading details…' : 'Executed via another contract. Details need tracing.'
         }
-        meta={failed ? <span className="text-destructive">inner call failed</span> : undefined}
+        meta={failed ? INNER_FAILED : undefined}
         time={timeLabel(e.timestamp)}
         open={open}
         onOpenChange={setOpen}
@@ -282,12 +284,7 @@ function KnownExecution(props: {
       <Field label={decoded?.kind === 'batch' ? 'Calls' : 'Call'}>
         <CallsView chainId={chainId} safe={safe} tx={tx} decoded={decoded} />
       </Field>
-      {item.owners && (
-        <Field label="Owners">
-          <OwnersView change={item.owners} />
-        </Field>
-      )}
-      <AlsoLogged chainId={chainId} safe={safe} effects={item.effects} />
+      <Effects chainId={chainId} safe={safe} item={item} />
       <Field label="Signed by">
         <SignersView
           chainId={chainId}
@@ -316,10 +313,9 @@ function KnownExecution(props: {
 
 const OWNER_EVENTS = new Set(['AddedOwner', 'RemovedOwner', 'ChangedThreshold'])
 
-/** What else an execution logged, in words; its owner changes have their own field. */
-function AlsoLogged(props: { chainId: number; safe: Address; effects: readonly HistoryEvent[] }) {
-  const { chainId, safe } = props
-  const others = props.effects.filter(
+/** What an execution logged: its owner changes, then anything else in words. */
+function Effects({ chainId, safe, item }: { chainId: number; safe: Address; item: Execution }) {
+  const others = item.effects.filter(
     (x) =>
       !OWNER_EVENTS.has(x.name) &&
       // A call to the Safe itself (a cancel) logs receiving its 0 ETH: not worth a line
@@ -329,17 +325,25 @@ function AlsoLogged(props: { chainId: number; safe: Address; effects: readonly H
         getAddress(String(x.args.sender)) === getAddress(safe)
       ),
   )
-  if (others.length === 0) return null
   return (
-    <Field label="Also logged">
-      <ul className="flex flex-col gap-1">
-        {others.map((x) => (
-          <li key={`${x.blockNumber}:${x.logIndex}`}>
-            <EventText chainId={chainId} safe={safe} event={x} />
-          </li>
-        ))}
-      </ul>
-    </Field>
+    <>
+      {item.owners && (
+        <Field label="Owners">
+          <OwnersView change={item.owners} />
+        </Field>
+      )}
+      {others.length > 0 && (
+        <Field label="Also logged">
+          <ul className="flex flex-col gap-1">
+            {others.map((x) => (
+              <li key={`${x.blockNumber}:${x.logIndex}`}>
+                <EventText chainId={chainId} safe={safe} event={x} />
+              </li>
+            ))}
+          </ul>
+        </Field>
+      )}
+    </>
   )
 }
 
@@ -377,13 +381,7 @@ function ModuleRow(props: { chainId: number; safe: Address; item: Execution }) {
       icon={failed ? <CircleX /> : <Puzzle />}
       tone={failed ? 'failed' : item.owners ? 'owners' : 'neutral'}
       title={`Module ${shortAddress(module)} executed a call`}
-      meta={
-        failed ? (
-          <span className="text-destructive">inner call failed</span>
-        ) : (
-          'no signatures needed'
-        )
-      }
+      meta={failed ? INNER_FAILED : 'no signatures needed'}
       time={timeLabel(item.event.timestamp)}
       open={open}
       onOpenChange={setOpen}
@@ -405,12 +403,7 @@ function ModuleRow(props: { chainId: number; safe: Address; item: Execution }) {
           </span>
         </Field>
       )}
-      {item.owners && (
-        <Field label="Owners">
-          <OwnersView change={item.owners} />
-        </Field>
-      )}
-      <AlsoLogged chainId={chainId} safe={safe} effects={item.effects} />
+      <Effects chainId={chainId} safe={safe} item={item} />
       <Field label="Transaction">
         <TxLink chainId={chainId} event={item.event} />
       </Field>
@@ -551,15 +544,15 @@ function HashFields(props: { chainId: number; safeTxHash: Hex; event: HistoryEve
 function TxLink({ chainId, event }: { chainId: number; event: HistoryEvent }) {
   const chain = useChain(chainId)
   const href = chain ? explorerUrl(chain, 'tx', event.transactionHash) : undefined
-  const text = shortData(event.transactionHash)
+  const hash = <Mono>{shortData(event.transactionHash)}</Mono>
   return (
     <span>
       {href ? (
         <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-          <Mono>{text}</Mono>
+          {hash}
         </a>
       ) : (
-        <Mono>{text}</Mono>
+        hash
       )}{' '}
       <span className="text-muted-foreground">
         · block {Number(event.blockNumber).toLocaleString()}
@@ -641,6 +634,16 @@ function EventText({
   }
 }
 
+const Chip = (props: { address: Address; sign?: string; className: string }) => (
+  <span
+    title={props.address}
+    className={cn('rounded-full px-2.5 py-0.5 font-mono text-[13px]', props.className)}
+  >
+    {props.sign}
+    {shortAddress(props.address)}
+  </span>
+)
+
 function Chips({
   owners,
   added = [],
@@ -650,38 +653,18 @@ function Chips({
   added?: readonly Address[]
   removed?: readonly Address[]
 }) {
-  const isIn = (list: readonly Address[], a: Address) =>
-    list.some((x) => x.toLowerCase() === a.toLowerCase())
-  const chip = 'rounded-full px-2.5 py-0.5 font-mono text-[13px]'
   return (
     <span className="flex flex-wrap gap-1.5">
       {removed.map((o) => (
-        <span
-          key={`-${o}`}
-          title={o}
-          className={cn(chip, 'bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300')}
-        >
-          − {shortAddress(o)}
-        </span>
+        <Chip key={`-${o}`} address={o} sign="− " className={TONES.failed} />
       ))}
       {added.map((o) => (
-        <span
-          key={`+${o}`}
-          title={o}
-          className={cn(
-            chip,
-            'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
-          )}
-        >
-          + {shortAddress(o)}
-        </span>
+        <Chip key={`+${o}`} address={o} sign="+ " className={TONES.in} />
       ))}
       {owners
-        .filter((o) => !isIn(added, o))
+        .filter((o) => !added.some((x) => sameAddress(x, o)))
         .map((o) => (
-          <span key={o} title={o} className={cn(chip, 'border text-muted-foreground')}>
-            {shortAddress(o)}
-          </span>
+          <Chip key={o} address={o} className="border text-muted-foreground" />
         ))}
     </span>
   )
