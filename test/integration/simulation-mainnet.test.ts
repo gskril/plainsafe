@@ -55,23 +55,15 @@ const base = (nonce: bigint): SafeTx => ({
 
 describe.skipIf(!RPC)('simulation on Mainnet Safes (SPEC §7.5)', () => {
   const client = createPublicClient({ chain: mainnet, transport: http(RPC, { retryCount: 3 }) })
+  const read = <F extends 'getOwners' | 'nonce'>(safe: Address, functionName: F, block: bigint) =>
+    client.readContract({ address: safe, abi: safeAbi, functionName, blockNumber: block })
 
   for (const s of SAFES) {
     it(`v${s.version}: level 1 succeeds for a 1 wei send and reports the balance change`, async () => {
       const blockNumber = await client.getBlockNumber()
       const [owners, nonce] = await Promise.all([
-        client.readContract({
-          address: s.address,
-          abi: safeAbi,
-          functionName: 'getOwners',
-          blockNumber,
-        }),
-        client.readContract({
-          address: s.address,
-          abi: safeAbi,
-          functionName: 'nonce',
-          blockNumber,
-        }),
+        read(s.address, 'getOwners', blockNumber),
+        read(s.address, 'nonce', blockNumber),
       ])
       const tx = base(nonce)
       const req = level1Request(s.address, tx, owners[0] as Address)
@@ -91,12 +83,7 @@ describe.skipIf(!RPC)('simulation on Mainnet Safes (SPEC §7.5)', () => {
 
     it(`v${s.version}: level 1 predicts failure for a USDC transfer the Safe can't cover`, async () => {
       const blockNumber = await client.getBlockNumber()
-      const owners = await client.readContract({
-        address: s.address,
-        abi: safeAbi,
-        functionName: 'getOwners',
-        blockNumber,
-      })
+      const owners = await read(s.address, 'getOwners', blockNumber)
       const tx: SafeTx = {
         ...base(7n),
         to: USDC,
