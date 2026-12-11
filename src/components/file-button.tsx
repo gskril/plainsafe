@@ -7,14 +7,10 @@ import { Button } from '@/components/ui/button'
 export function FileButton({
   label,
   onFile,
-  accept = 'application/json,.json',
-  variant = 'outline',
-  size = 'sm',
   ...props
 }: Omit<ComponentProps<typeof Button>, 'onClick' | 'children'> & {
   label: string
   onFile: (file: File) => void | Promise<void>
-  accept?: string
 }) {
   const input = useRef<HTMLInputElement>(null)
   const [name, setName] = useState<string>()
@@ -22,8 +18,8 @@ export function FileButton({
     <span className="inline-flex min-w-0 items-center gap-2">
       <Button
         type="button"
-        variant={variant}
-        size={size}
+        variant="outline"
+        size="sm"
         onClick={() => input.current?.click()}
         {...props}
       >
@@ -33,7 +29,7 @@ export function FileButton({
       <input
         ref={input}
         type="file"
-        accept={accept}
+        accept="application/json,.json"
         hidden
         aria-hidden
         onChange={(e) => {
