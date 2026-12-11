@@ -1,48 +1,52 @@
-// pullFromService against a mocked service response (SPEC §3.15): only current owners'
-// signatures are saved, so a service response can't fill a package's signature cap (issue #21).
-import { Effect, Either, Layer, Schema } from 'effect'
+// pullFromService against a mocked Transaction Service (SPEC §3.15).
+import { Effect, Either, Layer } from 'effect'
 import { type Address, type Hex, zeroAddress } from 'viem'
-import { generatePrivateKey, type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergeSignatures, type VerifiedPackage, verifyPackage } from '@/core/package'
 import { type SafeTx, safeTxHashes, safeTxTypedData } from '@/core/safe-tx'
-import { Rpc, type RpcApi } from '@/effect/rpc'
+import { PULL_LIMIT } from '@/core/tx-service'
+import { RpcError } from '@/effect/errors'
+import { Rpc } from '@/effect/rpc'
 import { listPackages, savePackage } from '@/features/queue/store'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import type { PackageSignature } from '@/schemas/package'
-import { ServiceTx } from '@/schemas/tx-service'
 import { makeStorage, memoryBackend, Storage } from '@/storage/service'
+import { mergePulls, pullFromService } from './program'
 
-const mocks = vi.hoisted(() => ({
-  records: [] as unknown[],
+// The service: every request it gets, and the pending records it serves in pages
+const service = vi.hoisted(() => ({
+  urls: [] as string[],
+  records: [] as { safeTxHash: Hex }[],
+}))
+vi.mock('@/netguard', () => ({
+  netguard: {
+    fetchFor: () => async (url: string) => {
+      service.urls.push(url)
+      const offset = Number(new URL(url).searchParams.get('offset'))
+      const limit = Number(new URL(url).searchParams.get('limit'))
+      return Response.json({
+        count: service.records.length,
+        next: 'https://evil.example/',
+        results: service.records.slice(offset, offset + limit),
+      })
+    },
+  },
 }))
 
-vi.mock('./client', () => ({
-  fetchPending: () =>
-    Effect.succeed({
-      records: mocks.records,
-      malformed: 0,
-      read: mocks.records.length,
-      count: mocks.records.length,
-    }),
-  fetchServiceTx: () => Effect.die('not used'),
-  fetchServiceSafe: () => Effect.die('not used'),
-  proposeTx: () => Effect.die('not used'),
-  confirmTx: () => Effect.die('not used'),
-}))
-vi.mock('@/features/execute/approvals', () => ({
-  readApprovalsMany: () => Effect.succeed(new Map()),
-}))
-// Nothing here makes a request; the Rpc module only needs netguard to load
-vi.mock('@/netguard', () => ({ netguard: {} }))
-
-const { pullFromService } = await import('./program')
-
-const CHAIN = 11155111
+const CHAIN = 1
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const txAt = (nonce: bigint): SafeTx => ({
+const NONCE = 5n
+// Throwaway keys only
+const account = () => privateKeyToAccount(generatePrivateKey())
+type Account = ReturnType<typeof account>
+const ownerA = account()
+const ownerB = account()
+const OWNERS = [ownerA.address, ownerB.address]
+
+const txAt = (nonce: bigint, value = 1n): SafeTx => ({
   to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 1n,
+  value,
   data: '0x',
   operation: 0,
   safeTxGas: 0n,
@@ -53,45 +57,25 @@ const txAt = (nonce: bigint): SafeTx => ({
   nonce,
 })
 
-// Throwaway keys only
-const account = () => privateKeyToAccount(generatePrivateKey())
-const ownerA = account()
-const ownerB = account()
-const OWNERS = [ownerA.address, ownerB.address]
-
-const snapshot = {
-  chainId: CHAIN,
-  address: SAFE,
-  block: 100n,
-  authenticity: { status: 'verified', version: '1.4.1' } as SafeSnapshot['authenticity'],
-  singleton: zeroAddress,
-  owners: OWNERS,
-  threshold: 2n,
-  nonce: 3n,
-  balance: 0n,
-} satisfies SafeSnapshot
-
-const sign = async (a: PrivateKeyAccount, tx: SafeTx): Promise<PackageSignature> => ({
+const sign = async (a: Account, tx: SafeTx): Promise<PackageSignature> => ({
   signer: a.address,
   kind: 'eip712',
   data: await a.signTypedData(safeTxTypedData(CHAIN, SAFE, tx)),
 })
 
-const junk = (tx: SafeTx, n: number) =>
-  Promise.all(Array.from({ length: n }, () => sign(account(), tx)))
-
-/** A pending record as the service would send it. */
-const serviceRecord = (tx: SafeTx, signatures: readonly PackageSignature[]) =>
-  Schema.decodeUnknownSync(ServiceTx)({
+/** A pending record as the service sends it, with an EOA signature from each of `signers`. */
+async function record(tx: SafeTx, signers: readonly Account[]) {
+  const signatures = await Promise.all(signers.map((a) => sign(a, tx)))
+  return {
     safe: SAFE,
     to: tx.to,
     value: tx.value.toString(),
-    data: tx.data,
+    data: null,
     operation: tx.operation,
     gasToken: tx.gasToken,
-    safeTxGas: tx.safeTxGas.toString(),
-    baseGas: tx.baseGas.toString(),
-    gasPrice: tx.gasPrice.toString(),
+    safeTxGas: '0',
+    baseGas: '0',
+    gasPrice: '0',
     refundReceiver: tx.refundReceiver,
     nonce: tx.nonce.toString(),
     safeTxHash: safeTxHashes(CHAIN, SAFE, tx).safeTx,
@@ -101,54 +85,88 @@ const serviceRecord = (tx: SafeTx, signatures: readonly PackageSignature[]) =>
       signature: s.data,
       signatureType: 'EOA',
     })),
-  })
+  }
+}
+
+const snapshot = {
+  chainId: CHAIN,
+  address: SAFE,
+  block: 100n,
+  authenticity: { status: 'verified', version: '1.4.1' } as SafeSnapshot['authenticity'],
+  singleton: zeroAddress,
+  owners: OWNERS,
+  threshold: 2n,
+  nonce: NONCE,
+  balance: 0n,
+} satisfies SafeSnapshot
 
 function setup() {
-  // The approvals read is mocked, so the Rpc service is never used
+  // Onchain approvals can't be read here; the pull shows those transactions unsaved instead
+  const noRpc = Effect.fail(new RpcError({ endpoint: 'test', message: 'no RPC in tests' }))
   const layer = Layer.merge(
     Layer.succeed(Storage, makeStorage(memoryBackend())),
-    Layer.succeed(Rpc, {} as RpcApi),
+    Layer.succeed(Rpc, { chain: () => noRpc, client: () => noRpc }),
   )
   const run = <A, E>(eff: Effect.Effect<A, E, Storage | Rpc>) =>
     Effect.runPromise(Effect.provide(eff, layer))
-  const stored = async (hash: Hex) => {
-    const { packages } = await run(listPackages(CHAIN, SAFE))
-    return packages.find((p) => p.verified.hashes.safeTx === hash)?.verified
-  }
+  const stored = async () => (await run(listPackages(CHAIN, SAFE))).packages.map((p) => p.verified)
   return { run, stored }
 }
 
-/** The sign path (useSignAndSave): merge the new signature, verify, save. */
-async function signAndSave(
-  run: ReturnType<typeof setup>['run'],
-  v: VerifiedPackage,
-  signature: PackageSignature,
-) {
-  const signatures = mergeSignatures(v.pkg.signatures, [signature], OWNERS)
-  const next = await verifyPackage({ ...v.pkg, signatures })
-  if (Either.isLeft(next)) throw new Error(next.left._tag)
-  await run(savePackage(next.right, 'created', OWNERS))
-}
-
 beforeEach(() => {
-  mocks.records = []
+  service.urls = []
+  service.records = []
 })
 
-describe('pullFromService keeps only owner signatures (SPEC §3.15)', () => {
+describe('pullFromService (SPEC §3.15)', () => {
+  // A service response can't fill a package's signature cap (issue #21)
   it('saves 1 owner signature out of 100, and the next owner can still sign', async () => {
     const { run, stored } = setup()
-    const tx = txAt(3n)
-    const hash = safeTxHashes(CHAIN, SAFE, tx).safeTx
-    mocks.records = [serviceRecord(tx, [await sign(ownerA, tx), ...(await junk(tx, 99))])]
+    const tx = txAt(NONCE)
+    const junk = Array.from({ length: 99 }, account)
+    service.records = [await record(tx, [ownerA, ...junk])]
+    const hash = service.records[0]?.safeTxHash
 
     const result = await run(pullFromService(snapshot))
     expect(result.rejected).toBe(0)
     expect(result.onService).toEqual([hash])
-    const saved = await stored(hash)
+    const [saved] = await stored()
+    expect(saved?.hashes.safeTx).toBe(hash)
     expect(saved?.signatures.map((s) => s.signer)).toEqual([ownerA.address])
 
-    await signAndSave(run, saved as VerifiedPackage, await sign(ownerB, tx))
-    const after = await stored(hash)
+    // The sign path (useSignAndSave): merge the new signature, verify, save
+    const v = saved as VerifiedPackage
+    const signatures = mergeSignatures(v.pkg.signatures, [await sign(ownerB, tx)], OWNERS)
+    const next = await verifyPackage({ ...v.pkg, signatures })
+    if (Either.isLeft(next)) throw new Error(next.left._tag)
+    await run(savePackage(next.right, 'created', OWNERS))
+    const [after] = await stored()
     expect(after?.signatures.map((s) => s.signer).sort()).toEqual([...OWNERS].sort())
+  })
+
+  it('says when a first page of junk hides a signed transaction, and loads it on request', async () => {
+    const { run, stored } = setup()
+    const delegate = account()
+    service.records = [
+      ...(await Promise.all(
+        Array.from({ length: PULL_LIMIT }, (_, i) =>
+          record(txAt(NONCE, BigInt(i + 1)), [delegate]),
+        ),
+      )),
+      await record(txAt(NONCE + 1n, 0n), [ownerA]),
+    ]
+    const legit = service.records[PULL_LIMIT]?.safeTxHash
+
+    const first = await run(pullFromService(snapshot))
+    expect(first).toMatchObject({ checked: PULL_LIMIT, total: PULL_LIMIT + 1, hasMore: true })
+    expect(first.onService).not.toContain(legit)
+
+    // "Load more": one request for the next page, built by us, through the same checks
+    const more = mergePulls(first, await run(pullFromService(snapshot, first.checked)))
+    expect(service.urls).toHaveLength(2)
+    expect(service.urls[1]).toContain(`&offset=${PULL_LIMIT}`)
+    expect(more).toMatchObject({ checked: PULL_LIMIT + 1, total: PULL_LIMIT + 1, hasMore: false })
+    expect(more.onService).toContain(legit)
+    expect((await stored()).map((v) => v.hashes.safeTx)).toEqual([legit])
   })
 })
