@@ -72,17 +72,12 @@ export function CreateSafe() {
   const addresses = owners.map((o) => o.address)
   const complete = addresses.every((a): a is Address => !!a)
   const problem = complete ? ownersProblem(addresses, t) : undefined
-  // The newest Safe version deployed on the chain. The predicted address depends on it, so the
-  // first answer per chain is pinned for this form: a later refetch (a restore invalidates every
-  // query) can't swap the address, and the lock, under a creation already sent.
+  // The newest Safe version deployed on the chain; the predicted address depends on it. While a
+  // creation is under way or unconfirmed, its version is held, so a refetch (a restore
+  // invalidates every query) can't swap the address, and the lock, under a transaction sent.
   const version = useCreationVersion(chainId)
-  const [pinned, setPinned] = useState<Readonly<Record<number, CreateVersion>>>({})
-  const found = version.data
-  useEffect(() => {
-    if (chainId !== undefined && found)
-      setPinned((p) => (p[chainId] ? p : { ...p, [chainId]: found }))
-  }, [chainId, found])
-  const chainVersion = chainId === undefined ? undefined : (pinned[chainId] ?? found)
+  const [held, setHeld] = useState<CreateVersion>()
+  const chainVersion = held ?? version.data
   const plan =
     chainId !== undefined && chainVersion && complete && !problem
       ? planCreation({
@@ -106,6 +101,8 @@ export function CreateSafe() {
   // While a creation is under way, or sent and not yet confirmed, the form is locked: its review
   // must stay the one being sent
   const busy = locksForm(useKeyed(creations, plan ? creationKey(plan) : ''))
+  const planVersion = plan?.contracts.version
+  useEffect(() => setHeld(busy ? planVersion : undefined), [busy, planVersion])
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8">

@@ -3,7 +3,6 @@ import { Data, Effect, Schedule } from 'effect'
 import { type Address, decodeFunctionResult, type Hex, isAddressEqual, keccak256 } from 'viem'
 import {
   CREATE_VERSIONS,
-  type CreateVersion,
   type CreationContracts,
   type CreationPlan,
   creationContracts,
@@ -33,26 +32,23 @@ const isOfficial = (code: Hex | undefined, codeHash: Hex) =>
 
 /**
  * Which version a new Safe on this chain gets (SPEC §3.14): the newest whose factory, singleton
- * and fallback handler all have the official code hash here. If none does, the fallback version,
- * whose review then says what's missing.
+ * and fallback handler all have the official code hash here. Versions are read newest first, so
+ * an older version's reads can't hold up a newer one already found. If none matches, the
+ * fallback version, whose review then says what's missing.
  */
 export const creationVersion = (chainId: number) =>
   Effect.gen(function* () {
     const rpc = yield* Rpc
     const client = yield* rpc.client(chainId, 'create')
     const endpoint = endpointOf(yield* rpc.chain(chainId))
-    const candidates = CREATE_VERSIONS.map((v) => contractList(creationContracts(chainId, v)))
-    const codes = yield* rpcCall(endpoint, () =>
-      Promise.all(
-        candidates.map((list) =>
-          Promise.all(list.map(([, c]) => client.getCode({ address: c.address }))),
-        ),
-      ),
-    )
-    const i = candidates.findIndex((list, i) =>
-      list.every(([, c], j) => isOfficial(codes[i]?.[j], c.codeHash)),
-    )
-    return (CREATE_VERSIONS[i] ?? FALLBACK_CREATE_VERSION) as CreateVersion
+    for (const version of CREATE_VERSIONS) {
+      const list = contractList(creationContracts(chainId, version))
+      const codes = yield* rpcCall(endpoint, () =>
+        Promise.all(list.map(([, c]) => client.getCode({ address: c.address }))),
+      )
+      if (list.every(([, c], i) => isOfficial(codes[i], c.codeHash))) return version
+    }
+    return FALLBACK_CREATE_VERSION
   })
 
 /**
