@@ -89,7 +89,7 @@ export function AddChainForm({
 
   const add = async () => {
     if (!canAdd) return
-    const chain: ChainSettings = {
+    await onAdd({
       id: chainId,
       name: name.trim(),
       nativeCurrency: known?.nativeCurrency ?? {
@@ -100,8 +100,7 @@ export function AddChainForm({
       rpc: { _tag: 'url', url: rpcUrl },
       ...(known?.explorer ? { explorer: known.explorer } : {}),
       ...(known?.multicall3 ? { multicall3: known.multicall3 } : {}),
-    }
-    await onAdd(chain)
+    })
   }
 
   return (
