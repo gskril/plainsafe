@@ -68,7 +68,6 @@ export function OnchainHistory({
     const floor = historyFloor(chainId, snapshot.singleton)
     resetHistory.mutate({ version: a.version, floor, rebuild })
   }
-  const turnOff = () => cp && turnOffHistory.mutate(cp)
   const actionError = resetHistory.error ?? turnOffHistory.error
 
   if (record.isPending) return null
@@ -114,7 +113,8 @@ export function OnchainHistory({
   const nonce = progress?.onchainNonce ?? snapshot?.nonce
   // The worker's count is current as soon as a chunk commits; the list catches up a moment later
   const executions = progress?.executions ?? later.size
-  const of = nonce !== undefined ? ` of ${nonce}` : ''
+  const found = `${executions}${nonce !== undefined ? ` of ${nonce}` : ''} transactions found.`
+  const block = progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'
   const groups = groupByDay(feed.slice(0, shown), (i) => dayKey(i.event.timestamp))
 
   return (
@@ -144,7 +144,7 @@ export function OnchainHistory({
             variant="ghost"
             size="sm"
             className="text-destructive"
-            onClick={turnOff}
+            onClick={() => turnOffHistory.mutate(cp)}
             tip="Stop scanning and delete this Safe's stored history from this browser. Nothing onchain changes."
           >
             <PowerOff /> Turn off
@@ -157,9 +157,9 @@ export function OnchainHistory({
           {state?.elsewhere ? (
             'Another Plain Safe tab is scanning this Safe.'
           ) : status === 'scanning' ? (
-            `Scanning back… block ${progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'} · ${executions}${of} transactions found.`
+            `Scanning back… block ${block} · ${found}`
           ) : status === 'stopped' ? (
-            `Scan stopped at block ${progress?.scannedDownTo ?? stored.data?.scannedDownTo ?? '…'} · ${executions}${of} transactions found. Refresh to continue it.`
+            `Scan stopped at block ${block} · ${found} Refresh to continue it.`
           ) : status === 'complete' ? (
             <>
               <Check className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
@@ -169,7 +169,7 @@ export function OnchainHistory({
               </span>
             </>
           ) : (
-            `${executions}${of} transactions found.`
+            found
           )}
         </p>
       </div>
