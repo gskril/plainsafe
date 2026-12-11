@@ -1,5 +1,6 @@
-import { type Address, encodeFunctionData, erc20Abi, type Hex, maxUint256, zeroAddress } from 'viem'
+import { type Address, encodeFunctionData, erc20Abi, type Hex, maxUint256 } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { type Decoded, decodeBatch, decodeCalldata } from './decode'
 import { describeCall, tokenLookup } from './describe'
 import { ensAbi, knownAbis, safeManagementAbi } from './known-abis'
@@ -9,16 +10,7 @@ import type { SafeTx } from './safe-tx'
 const safe = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 const eth = { symbol: 'ETH', decimals: 18 }
 const tx = (p: Partial<SafeTx>): SafeTx => ({
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 0n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 0n,
+  ...completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 0n), 0n),
   ...p,
 })
 const std = knownAbis.map((k) => ({ source: k.name, abi: k.abi }))
@@ -182,74 +174,49 @@ describe('plain-language summaries from decoded calls', () => {
     const resolver: Address = '0xF29100983E058B709F3D539b0c765937B804AC15'
     const node = `0x${'54'.repeat(32)}` as Hex
     const target = '0x3AF5CFc7C7f29Da9d7758339b8eaB6a78550Cbed'
-    const ens = (to: Address, data: Hex) => ({
-      tx: tx({ to, data }),
-      decoded: decodeCalldata(data, std),
-    })
+    const ens = (to: Address, data: Hex) =>
+      say({ tx: tx({ to, data }), decoded: decodeCalldata(data, std) })
     const call = <F extends (typeof ensAbi)[number]['name']>(
       functionName: F,
       args: readonly unknown[],
     ) => encodeFunctionData({ abi: ensAbi, functionName, args } as never) as Hex
     const setAddr = (coin: bigint) => call('setAddr', [node, coin, target.toLowerCase()])
-    expect(say(ens(resolver, setAddr(60n)))).toBe("Set a name's ETH address to 0x3AF5…Cbed")
-    expect(say(ens(resolver, setAddr(2147483658n)))).toBe(
-      "Set a name's chain 10 address to 0x3AF5…Cbed",
-    )
-    expect(say(ens(resolver, call('setAddr', [node, 0n, '0x0014abcdef'])))).toBe(
+    const setText = (key: string) => call('setText', [node, key, 'x'])
+    const setContenthash = call('setContenthash', [node, '0xe301'])
+    expect(ens(resolver, setAddr(60n))).toBe("Set a name's ETH address to 0x3AF5…Cbed")
+    expect(ens(resolver, setAddr(2147483658n))).toBe("Set a name's chain 10 address to 0x3AF5…Cbed")
+    expect(ens(resolver, call('setAddr', [node, 0n, '0x0014abcdef']))).toBe(
       "Set a name's BTC address to 0x0014abcd…",
     )
     // Nonce 69: two coin types pointed at one address in a multicall
-    expect(say(ens(resolver, call('multicall', [[setAddr(60n), setAddr(2147483648n)]])))).toBe(
+    expect(ens(resolver, call('multicall', [[setAddr(60n), setAddr(2147483648n)]]))).toBe(
       "Set a name's ETH and default EVM addresses to 0x3AF5…Cbed",
     )
+    expect(ens(resolver, call('multicall', [[setText('url'), setContenthash]]))).toBe(
+      `Set a name's "url" text record; set a name's contenthash`,
+    )
     expect(
-      say(
-        ens(
-          resolver,
-          call('multicall', [
-            [
-              call('setText', [node, 'url', 'https://example.com']),
-              call('setContenthash', [node, '0xe301']),
-            ],
-          ]),
-        ),
-      ),
-    ).toBe(`Set a name's "url" text record; set a name's contenthash`)
-    expect(
-      say(
-        ens(
-          resolver,
-          call('multicall', [
-            [
-              call('setText', [node, 'url', 'https://example.com']),
-              call('setContenthash', [node, '0xe301']),
-              call('setText', [node, 'avatar', 'x']),
-              call('setText', [node, 'com.github', 'x']),
-            ],
-          ]),
-        ),
+      ens(
+        resolver,
+        call('multicall', [
+          [setText('url'), setContenthash, setText('avatar'), setText('com.github')],
+        ]),
       ),
     ).toBe(`Set a name's "url" text record; set a name's contenthash; and 2 more calls`)
     expect(
-      say(
-        ens(
-          '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e',
-          call('setSubnodeRecord', [node, node, SAFE, resolver, 0n]),
-        ),
+      ens(
+        '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e',
+        call('setSubnodeRecord', [node, node, SAFE, resolver, 0n]),
       ),
     ).toBe('Create or update a subname, owned by this Safe')
     expect(
-      say(
-        ens('0xa58E81fe9b61B5c3fE2AFD33CF304c454AbFc7Cb', call('setName', ['devrel.enslabs.eth'])),
-      ),
+      ens('0xa58E81fe9b61B5c3fE2AFD33CF304c454AbFc7Cb', call('setName', ['devrel.enslabs.eth'])),
     ).toBe(`Set this Safe's primary name to "devrel.enslabs.eth"`)
     // Nonce 52: a five-year renewal through the 2025 controller
     expect(
-      say(
-        ens(
-          '0x59E16fcCd424Cc24e280Be16E11Bcd56fb0CE547',
-          call('renew', ['integration-tests', 157766400n, `0x${'00'.repeat(32)}`]),
-        ),
+      ens(
+        '0x59E16fcCd424Cc24e280Be16E11Bcd56fb0CE547',
+        call('renew', ['integration-tests', 157766400n, `0x${'00'.repeat(32)}`]),
       ),
     ).toBe('Renew "integration-tests.eth" for 5 years')
   })

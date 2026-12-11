@@ -28,7 +28,6 @@ export function tokenLookup(
 interface Call {
   readonly to: Address
   readonly value: bigint
-  readonly operation?: 0 | 1
 }
 
 interface Context {
@@ -50,8 +49,7 @@ export function describeCall(
 }
 
 function describe(call: Call, decoded: Decoded, ctx: Context): string {
-  const who = (a: string) =>
-    getAddress(a) === getAddress(ctx.safe) ? 'this Safe' : shortAddress(a)
+  const who = (a: string) => whoIn(ctx, a)
   if (decoded.kind === 'empty')
     return `Send ${formatUnits(call.value, ctx.currency.decimals)} ${ctx.currency.symbol} to ${who(call.to)}`
   if (decoded.kind === 'raw') return `Unverified call to ${shortAddress(call.to)}`
@@ -96,6 +94,9 @@ function describe(call: Call, decoded: Decoded, ctx: Context): string {
   }
   return `Call ${decoded.functionName} on ${shortAddress(call.to)}`
 }
+
+const whoIn = (ctx: Context, a: string) =>
+  getAddress(a) === getAddress(ctx.safe) ? 'this Safe' : shortAddress(a)
 
 const amount = (value: bigint, token: { symbol: string; decimals: number }) =>
   value === maxUint256
@@ -305,8 +306,7 @@ function describeMulticall(
     setAddrs.every((s) => s.to === first.to) &&
     first.to.length === 42
   ) {
-    const to = getAddress(first.to) === getAddress(ctx.safe) ? 'this Safe' : shortAddress(first.to)
-    return `Set a name's ${list(setAddrs.map((s) => s.coin))} address${setAddrs.length > 1 ? 'es' : ''} to ${to}`
+    return `Set a name's ${list(setAddrs.map((s) => s.coin))} address${setAddrs.length > 1 ? 'es' : ''} to ${whoIn(ctx, first.to)}`
   }
   const parts = inner.map(({ decoded: d }) => describe(self, d, ctx))
   const shown = parts
