@@ -52,9 +52,10 @@ function cid(codec: number, block: Uint8Array): Uint8Array {
   return concat([varint(1), varint(codec), [SHA2_256], varint(digest.length), digest])
 }
 
+export const BASE32_ALPHABET = 'abcdefghijklmnopqrstuvwxyz234567'
+
 /** Multibase base32 (RFC 4648, lowercase, unpadded) with its `b` prefix. */
 export function base32(bytes: Uint8Array): string {
-  const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
   let out = 'b'
   let bits = 0
   let value = 0
@@ -62,11 +63,11 @@ export function base32(bytes: Uint8Array): string {
     value = (value << 8) | byte
     bits += 8
     while (bits >= 5) {
-      out += alphabet[(value >>> (bits - 5)) & 31]
+      out += BASE32_ALPHABET[(value >>> (bits - 5)) & 31]
       bits -= 5
     }
   }
-  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31]
+  if (bits > 0) out += BASE32_ALPHABET[(value << (5 - bits)) & 31]
   return out
 }
 
@@ -121,8 +122,7 @@ function fileDag(content: Uint8Array): Built {
     const chunk = content.subarray(at, at + SETTINGS.chunkSize)
     leaves.push({ cid: cid(RAW, chunk), size: chunk.length, fileSize: BigInt(chunk.length) })
   }
-  const [only] = leaves
-  if (leaves.length === 1 && only) return only
+  // A single-chunk file is its raw leaf: the loop only runs when there is more than one
   let level = leaves
   while (level.length > 1) {
     const next: Built[] = []

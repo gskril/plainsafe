@@ -5,8 +5,7 @@
 // Run: bun run contenthash <name> <cid>    e.g. bun run contenthash plainsafe.eth bafybei…
 import { bytesToHex, encodeFunctionData, type Hex, parseAbi } from 'viem'
 import { namehash, normalize } from 'viem/ens'
-
-const alphabet = 'abcdefghijklmnopqrstuvwxyz234567'
+import { BASE32_ALPHABET } from './compute-cid'
 
 /** Multibase base32 (`b…`, RFC 4648 lowercase, unpadded) to bytes. */
 export function fromBase32(text: string): Uint8Array {
@@ -15,7 +14,7 @@ export function fromBase32(text: string): Uint8Array {
   let bits = 0
   let value = 0
   for (const ch of text.slice(1)) {
-    const v = alphabet.indexOf(ch)
+    const v = BASE32_ALPHABET.indexOf(ch)
     if (v < 0) throw new Error(`Not base32: ${ch}`)
     value = (value << 5) | v
     bits += 5
