@@ -36,4 +36,4 @@ See SPEC ยง9.4 for the directory layout and the screen/route map. Layers (SPEC ย
 ## Working
 
 - After each step: `bun run test`, `bun run lint`, `bun run typecheck`, run the app and check the network log shows only the RPC, then commit.
-- Small, frequent commits on `main` (ETHGlobal disqualifies large single commits).
+- Small, focused commits.
