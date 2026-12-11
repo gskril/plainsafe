@@ -95,7 +95,7 @@ function callBanners(
   target: TargetFacts | undefined,
 ): Banner[] {
   const out: Banner[] = []
-  const toSafe = call.to.toLowerCase() === safe.toLowerCase()
+  const toSafe = sameAddress(call.to, safe)
 
   // A verified MultiSend is exempt only once its calls were decoded here and checked one by one.
   // Batches are decoded one level deep, so a MultiSend nested inside a batch (or one whose

@@ -1,6 +1,7 @@
 // Builder presets (SPEC §3.3). Every one produces a SafeTx. The builder never produces a
 // delegatecall except MultiSend batches (P1).
 import { type Address, encodeFunctionData, erc20Abi, getAddress, type Hex, zeroAddress } from 'viem'
+import { sameAddress } from '@/lib/format'
 import { safeManagementAbi } from './known-abis'
 import { SENTINEL } from './safe-layout'
 import type { SafeTx } from './safe-tx'
@@ -29,10 +30,7 @@ export const cancelTx = (safe: Address, nonce: bigint): SafeTx =>
 
 /** True for the transaction cancelTx builds. */
 export const isCancel = (safe: Address, tx: SafeTx) =>
-  tx.to.toLowerCase() === safe.toLowerCase() &&
-  tx.value === 0n &&
-  tx.data === '0x' &&
-  tx.operation === 0
+  sameAddress(tx.to, safe) && tx.value === 0n && tx.data === '0x' && tx.operation === 0
 
 /** Next free nonce: max(onchain nonce, highest queued nonce + 1) (SPEC §3.3). */
 export function nextNonce(onchainNonce: bigint, queued: readonly bigint[]): bigint {
@@ -58,7 +56,7 @@ export const sendErc20 = (token: Address, to: Address, amount: bigint) =>
 
 /** The owner before `owner` in the linked list, as `getOwners()` orders it (SPEC §3.3). */
 export function prevOwner(owners: readonly Address[], owner: Address): Address {
-  const i = owners.findIndex((o) => o.toLowerCase() === owner.toLowerCase())
+  const i = owners.findIndex((o) => sameAddress(o, owner))
   if (i < 0) throw new Error(`${owner} is not an owner`)
   return i === 0 ? SENTINEL : (owners[i - 1] as Address)
 }
@@ -80,13 +78,13 @@ export function applyOwnerChange(
       return { owners: [getAddress(change.owner), ...owners], threshold: change.threshold }
     case 'remove':
       return {
-        owners: owners.filter((o) => o.toLowerCase() !== change.owner.toLowerCase()),
+        owners: owners.filter((o) => !sameAddress(o, change.owner)),
         threshold: change.threshold,
       }
     case 'swap':
       return {
         owners: owners.map((o) =>
-          o.toLowerCase() === change.oldOwner.toLowerCase() ? getAddress(change.newOwner) : o,
+          sameAddress(o, change.oldOwner) ? getAddress(change.newOwner) : o,
         ),
         threshold,
       }
@@ -102,9 +100,9 @@ export function ownerChangeProblem(
   threshold: bigint,
   change: OwnerChange,
 ): string | undefined {
-  const isOwner = (a: Address) => owners.some((o) => o.toLowerCase() === a.toLowerCase())
+  const isOwner = (a: Address) => owners.some((o) => sameAddress(o, a))
   const badNew = (a: Address) =>
-    a === zeroAddress || a.toLowerCase() === SENTINEL || a.toLowerCase() === safe.toLowerCase()
+    a === zeroAddress || sameAddress(a, SENTINEL) || sameAddress(a, safe)
       ? 'This address cannot be an owner.'
       : isOwner(a)
         ? 'This address is already an owner.'
