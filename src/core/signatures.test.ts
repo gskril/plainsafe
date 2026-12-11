@@ -1,4 +1,4 @@
-import { concat, getAddress, type Hex, numberToHex, pad, size, slice } from 'viem'
+import { concat, getAddress, type Hex, numberToHex, pad, slice } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
 import { safeTxHashes, safeTxTypedData } from './safe-tx'
@@ -67,18 +67,13 @@ describe('signatures', () => {
   })
 
   it('sorts by signer address ascending and drops duplicate signers', () => {
-    const a = {
-      signer: getAddress('0x2000000000000000000000000000000000000000'),
-      data: '0xaa' as Hex,
-    }
-    const b = {
-      signer: getAddress('0x1000000000000000000000000000000000000000'),
-      data: '0xbb' as Hex,
-    }
-    const c = {
-      signer: getAddress('0xf000000000000000000000000000000000000000'),
-      data: '0xcc' as Hex,
-    }
+    const by = (first: string, data: Hex) => ({
+      signer: getAddress(`0x${first}${'0'.repeat(39)}`),
+      data,
+    })
+    const a = by('2', '0xaa')
+    const b = by('1', '0xbb')
+    const c = by('f', '0xcc')
     expect(encodeSignatures([a, c, b])).toBe('0xbbaacc')
     expect(encodeSignatures([a, { ...a, data: '0xdd' }])).toBe('0xaa')
     expect(encodeSignatures([])).toBe('0x')
@@ -118,7 +113,6 @@ describe('signatures of an executed transaction (SPEC §11)', () => {
       { kind: 'approved', signer: sender },
       { kind: 'contract', signer: getAddress(wallet) },
     ])
-    expect(size(all)).toBeGreaterThan(4 * 65)
   })
 
   it('ignores trailing bytes that are not a whole signature', () => {

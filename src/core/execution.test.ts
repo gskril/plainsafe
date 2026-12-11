@@ -5,10 +5,10 @@ import {
   encodeEventTopics,
   type Hex,
   parseAbi,
-  slice,
 } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { executionOutcome, isRevert, planExecution, revertData, translateRevert } from './execution'
+import { safeEventsV130, safeEventsV141 } from './history'
 import { prevalidatedSignature } from './signatures'
 
 const A: Address = '0x1111111111111111111111111111111111111111'
@@ -21,6 +21,10 @@ const hash = `0x${'ab'.repeat(32)}` as Hex
 
 describe('planExecution', () => {
   const owners = [A, B, C]
+  /** B has signed; the threshold is 2. */
+  const withB = (rest: { executor?: Address; approvedBy?: Address[] }) =>
+    planExecution({ signatures: [{ signer: B, data: sig('b') }], owners, threshold: 2n, ...rest })
+
   it('is ready with enough owner signatures, sorted ascending, ignoring non-owners', () => {
     const p = planExecution({
       signatures: [
@@ -35,27 +39,15 @@ describe('planExecution', () => {
   })
 
   it('counts onchain approvals (approveHash) as pre-validated signatures', () => {
-    const p = planExecution({
-      signatures: [{ signer: B, data: sig('b') }],
-      owners,
-      threshold: 2n,
-      // B also approved onchain (counted once); X isn't an owner
-      approvedBy: [C, B, X],
-    })
-    expect(p).toEqual({
+    // B also approved onchain (counted once); X isn't an owner
+    expect(withB({ approvedBy: [C, B, X] })).toEqual({
       kind: 'ready',
       signatures: `0x${'b'.repeat(130)}${prevalidatedSignature(C).slice(2)}`,
     })
   })
 
   it('adds a pre-validated signature for an owner-executor when exactly one is missing', () => {
-    const p = planExecution({
-      signatures: [{ signer: B, data: sig('b') }],
-      owners,
-      threshold: 2n,
-      executor: A,
-    })
-    expect(p).toEqual({
+    expect(withB({ executor: A })).toEqual({
       kind: 'ready',
       signatures: `${prevalidatedSignature(A)}${'b'.repeat(130)}`,
       prevalidatedFor: A,
@@ -63,22 +55,8 @@ describe('planExecution', () => {
   })
 
   it('does not for a non-owner, an owner who already signed, or two missing', () => {
-    expect(
-      planExecution({
-        signatures: [{ signer: B, data: sig('b') }],
-        owners,
-        threshold: 2n,
-        executor: X,
-      }),
-    ).toEqual({ kind: 'missing', missing: 1 })
-    expect(
-      planExecution({
-        signatures: [{ signer: B, data: sig('b') }],
-        owners,
-        threshold: 2n,
-        executor: B,
-      }),
-    ).toEqual({ kind: 'missing', missing: 1 })
+    expect(withB({ executor: X })).toEqual({ kind: 'missing', missing: 1 })
+    expect(withB({ executor: B })).toEqual({ kind: 'missing', missing: 1 })
     expect(planExecution({ signatures: [], owners, threshold: 2n, executor: A })).toEqual({
       kind: 'missing',
       missing: 2,
@@ -87,44 +65,23 @@ describe('planExecution', () => {
 })
 
 describe('executionOutcome', () => {
-  const v141 = parseAbi([
-    'event ExecutionSuccess(bytes32 indexed txHash, uint256 payment)',
-    'event ExecutionFailure(bytes32 indexed txHash, uint256 payment)',
-  ])
-  const v130 = parseAbi(['event ExecutionSuccess(bytes32 txHash, uint256 payment)'])
   const log = (topics: Hex[], data: Hex) => ({ address: safe, topics, data }) as never
+  const v130Data = (txHash: Hex) =>
+    encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint256' }], [txHash, 0n])
 
   it('reads txHash from topics[1] on v1.4.1+ and from data on v1.3.0', () => {
     const t141 = encodeEventTopics({
-      abi: v141,
+      abi: safeEventsV141,
       eventName: 'ExecutionFailure',
       args: { txHash: hash },
     }) as Hex[]
     expect(
       executionOutcome([log(t141, encodeAbiParameters([{ type: 'uint256' }], [0n]))], safe, hash),
     ).toBe('failed')
-    const t130 = encodeEventTopics({ abi: v130, eventName: 'ExecutionSuccess' }) as Hex[]
+    const t130 = encodeEventTopics({ abi: safeEventsV130, eventName: 'ExecutionSuccess' }) as Hex[]
+    expect(executionOutcome([log(t130, v130Data(hash))], safe, hash)).toBe('executed')
     expect(
-      executionOutcome(
-        [log(t130, encodeAbiParameters([{ type: 'bytes32' }, { type: 'uint256' }], [hash, 0n]))],
-        safe,
-        hash,
-      ),
-    ).toBe('executed')
-    expect(
-      executionOutcome(
-        [
-          log(
-            t130,
-            encodeAbiParameters(
-              [{ type: 'bytes32' }, { type: 'uint256' }],
-              [`0x${'cd'.repeat(32)}`, 0n],
-            ),
-          ),
-        ],
-        safe,
-        hash,
-      ),
+      executionOutcome([log(t130, v130Data(`0x${'cd'.repeat(32)}`))], safe, hash),
     ).toBeUndefined()
   })
 })
@@ -156,7 +113,6 @@ describe('translateRevert (SPEC §3.8)', () => {
     const data = errorString('GS026')
     expect(revertData({ cause: { cause: { data } } })).toBe(data)
     expect(revertData(new Error(`execution reverted ${data}`))).toBe(data)
-    expect(slice(data, 0, 4)).toBe('0x08c379a0')
   })
   it('tells a revert from an RPC failure', () => {
     expect(isRevert({ cause: { data: errorString('GS026') } })).toBe(true)
