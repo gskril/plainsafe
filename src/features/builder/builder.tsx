@@ -252,22 +252,20 @@ function Form({ safe, preset }: { safe: SafeSnapshot; preset: Preset }) {
           Advanced (gas refund fields)
         </CollapsibleTrigger>
         <CollapsibleContent className="flex flex-col gap-3 px-3 pb-3">
-          {(['safeTxGas', 'baseGas', 'gasPrice', 'gasToken', 'refundReceiver'] as const).map(
-            (f) => (
-              <div key={f} className="flex flex-col gap-1">
-                <Label htmlFor={f} className="font-mono text-xs">
-                  {f}
-                </Label>
-                <Input
-                  id={f}
-                  value={adv[f]}
-                  onChange={(e) => setAdv((a) => ({ ...a, [f]: e.target.value }))}
-                  className="font-mono text-sm"
-                  spellCheck={false}
-                />
-              </div>
-            ),
-          )}
+          {(Object.keys(ADVANCED) as (keyof typeof ADVANCED)[]).map((f) => (
+            <div key={f} className="flex flex-col gap-1">
+              <Label htmlFor={f} className="font-mono text-xs">
+                {f}
+              </Label>
+              <Input
+                id={f}
+                value={adv[f]}
+                onChange={(e) => setAdv((a) => ({ ...a, [f]: e.target.value }))}
+                className="font-mono text-sm"
+                spellCheck={false}
+              />
+            </div>
+          ))}
           {!advanced && (
             <p className="text-sm text-destructive">Enter whole numbers and valid addresses.</p>
           )}
