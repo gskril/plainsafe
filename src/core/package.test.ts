@@ -148,23 +148,8 @@ describe('package', () => {
   })
 
   it('refuses payloads that decompress beyond the size cap', async () => {
-    const huge = new TextEncoder().encode(`"${'a'.repeat(3 * 1024 * 1024)}"`)
-    const reader = new Blob([huge])
-      .stream()
-      .pipeThrough(new CompressionStream('deflate-raw'))
-      .getReader()
-    const parts: Uint8Array[] = []
-    for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value)
-    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-    let o = 0
-    for (const p of parts) {
-      bytes.set(p, o)
-      o += p.length
-    }
-    const payload = btoa(String.fromCharCode(...bytes))
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replace(/=+$/, '')
+    // encodePayload compresses any JSON value: here a 3 MB string, over the 2 MB cap
+    const payload = await encodePayload('a'.repeat(3 * 1024 * 1024) as never)
     await expect(decodePayload(payload)).rejects.toThrow(/too large/)
   })
 

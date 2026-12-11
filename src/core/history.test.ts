@@ -82,15 +82,12 @@ describe('decoding Safe logs (SPEC §11)', () => {
 
 describe('completeness', () => {
   it('is complete only with the creation found and one execution per nonce', () => {
-    expect(
-      completeness({ setupFound: true, executions: 3, onchainNonce: 3n, floorReached: false }),
-    ).toEqual({ kind: 'complete' })
-    expect(
-      completeness({ setupFound: true, executions: 2, onchainNonce: 3n, floorReached: false }).kind,
-    ).toBe('incomplete')
-    expect(
-      completeness({ setupFound: false, executions: 3, onchainNonce: 3n, floorReached: true }).kind,
-    ).toBe('incomplete')
+    const found = { setupFound: true, executions: 3, onchainNonce: 3n, floorReached: false }
+    expect(completeness(found)).toEqual({ kind: 'complete' })
+    expect(completeness({ ...found, executions: 2 }).kind).toBe('incomplete')
+    expect(completeness({ ...found, setupFound: false, floorReached: true }).kind).toBe(
+      'incomplete',
+    )
   })
 })
 
@@ -118,22 +115,10 @@ describe('recovering executed transactions', () => {
   it('decodes L1 execTransaction calldata and finds the nonce by checking the safeTxHash', () => {
     const safeTxHash = safeTxHashes(1, SAFE, tx).safeTx
     const input = execTransactionData(tx, '0x1234')
-    expect(
-      txFromCalldata({ input, to: SAFE, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 11n }),
-    ).toEqual({ tx, signatures: '0x1234' })
+    const args = { input, to: SAFE, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 12n }
+    expect(txFromCalldata({ ...args, nonceGuess: 11n })).toEqual({ tx, signatures: '0x1234' })
     // Wrong Safe, or a hash that no nearby nonce matches
-    expect(
-      txFromCalldata({ input, to: tx.to, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 12n }),
-    ).toBeUndefined()
-    expect(
-      txFromCalldata({
-        input,
-        to: SAFE,
-        chainId: 1,
-        safe: SAFE,
-        safeTxHash: HASH,
-        nonceGuess: 12n,
-      }),
-    ).toBeUndefined()
+    expect(txFromCalldata({ ...args, to: tx.to })).toBeUndefined()
+    expect(txFromCalldata({ ...args, safeTxHash: HASH })).toBeUndefined()
   })
 })
