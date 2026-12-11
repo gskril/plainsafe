@@ -7,6 +7,7 @@ import { type Address, getAddress, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Authenticity } from '@/core/authenticity'
+import { completeTx } from '@/core/builders'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
 import type { Banner } from '@/core/safety-rules'
 import { ExecutePanel } from '@/features/execute/execute-panel'
@@ -29,25 +30,13 @@ vi.mock('@/features/execute/use-execute', () => ({
 
 const chainId = 1
 const safeAddress = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe')
-const [a, b, c] = [0, 1, 2].map(() => privateKeyToAccount(generatePrivateKey())) as [
-  ReturnType<typeof privateKeyToAccount>,
-  ReturnType<typeof privateKeyToAccount>,
-  ReturnType<typeof privateKeyToAccount>,
-]
+const a = privateKeyToAccount(generatePrivateKey())
+const b = privateKeyToAccount(generatePrivateKey())
+const c = privateKeyToAccount(generatePrivateKey())
 
 // Two delegatecalls to unknown contracts at the same, current nonce
-const delegatecallTo = (to: Address): SafeTx => ({
-  to,
-  value: 0n,
-  data: '0x',
-  operation: 1,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 7n,
-})
+const delegatecallTo = (to: Address): SafeTx =>
+  completeTx({ to, value: 0n, data: '0x', operation: 1 }, 7n)
 const tx1 = delegatecallTo(getAddress('0x00000000000000000000000000000000000c0de1'))
 const tx2 = delegatecallTo(getAddress('0x00000000000000000000000000000000000c0de2'))
 const hash = (tx: SafeTx) => safeTxHashes(chainId, safeAddress, tx).safeTx
@@ -74,7 +63,7 @@ const identity = (tx: SafeTx, account: string) =>
   confirmationIdentity({ chainId, safe: safeAddress, safeTxHash: hash(tx), account })
 
 /** What the hook does on each render, then on typing. */
-const render = (state: Confirmation, id: string) => confirmationFor(state, id)
+const render = confirmationFor
 const type = (id: string, typed: string): Confirmation => ({ identity: id, typed })
 
 function button(html: string, testId: string) {
@@ -124,6 +113,12 @@ function controls(args: {
   }
 }
 
+const all = (disabled: boolean) => ({
+  execute: { disabled },
+  sign: { disabled },
+  approve: { disabled },
+})
+
 describe('the typed confirmation', () => {
   beforeEach(() => {
     wallet.address = undefined
@@ -142,20 +137,12 @@ describe('the typed confirmation', () => {
     const safe = snapshot([a.address], 1n)
     let state = render({ identity: '', typed: '' }, identity(tx1, a.address))
     state = type(state.identity, 'DELEGATECALL')
-    expect(controls({ safe, tx: tx1, signatures: [], typed: state.typed })).toEqual({
-      execute: { disabled: false },
-      sign: { disabled: false },
-      approve: { disabled: false },
-    })
+    expect(controls({ safe, tx: tx1, signatures: [], typed: state.typed })).toEqual(all(false))
 
     // Same PackageSections, new route: the state is still the first transaction's
     state = render(state, identity(tx2, a.address))
     expect(state.typed).toBe('')
-    expect(controls({ safe, tx: tx2, signatures: [], typed: state.typed })).toEqual({
-      execute: { disabled: true },
-      sign: { disabled: true },
-      approve: { disabled: true },
-    })
+    expect(controls({ safe, tx: tx2, signatures: [], typed: state.typed })).toEqual(all(true))
 
     // And going back doesn't bring the old confirmation back
     expect(render(state, identity(tx1, a.address)).typed).toBe('')
@@ -169,20 +156,12 @@ describe('the typed confirmation', () => {
     wallet.address = b.address
     let state = render({ identity: '', typed: '' }, identity(tx1, b.address))
     state = type(state.identity, 'DELEGATECALL')
-    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual({
-      execute: { disabled: false },
-      sign: { disabled: false },
-      approve: { disabled: false },
-    })
+    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual(all(false))
 
     // Switch the wallet to the other unsigned owner
     wallet.address = c.address
     state = render(state, identity(tx1, c.address))
     expect(state.typed).toBe('')
-    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual({
-      execute: { disabled: true },
-      sign: { disabled: true },
-      approve: { disabled: true },
-    })
+    expect(controls({ safe, tx: tx1, signatures, typed: state.typed })).toEqual(all(true))
   })
 })

@@ -2,8 +2,9 @@
 // (and the review can't finish) until it is, rather than showing it with its warnings missing.
 import type { UseQueryResult } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { getAddress, zeroAddress } from 'viem'
+import { getAddress } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { completeTx } from '@/core/builders'
 import { deployments } from '@/core/deployments'
 import { encodeMultiSend } from '@/core/multisend'
 import type { SafeTx } from '@/core/safe-tx'
@@ -42,18 +43,15 @@ vi.mock('@/queries/settings', () => ({
 
 const safe = getAddress('0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe')
 const target = getAddress('0x00000000000000000000000000000000000c0de0')
-const tx: SafeTx = {
-  to: multiSend.address,
-  value: 0n,
-  data: encodeMultiSend([{ operation: 0, to: target, value: 0n, data: '0xa9059cbb' }]),
-  operation: 1,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 0n,
-}
+const tx: SafeTx = completeTx(
+  {
+    to: multiSend.address,
+    value: 0n,
+    data: encodeMultiSend([{ operation: 0, to: target, value: 0n, data: '0xa9059cbb' }]),
+    operation: 1,
+  },
+  0n,
+)
 
 const query = (r: Partial<UseQueryResult<ContractInspection>>) =>
   ({ isPending: false, isError: false, refetch: vi.fn(), ...r }) as unknown

@@ -4,6 +4,7 @@ import { Effect, Either, Layer } from 'effect'
 import { type Address, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx } from '@/core/builders'
 import { makePackage, mergeSignatures, verifyPackage } from '@/core/package'
 import { type SafeTx, safeTxTypedData } from '@/core/safe-tx'
 import type { Draft } from '@/features/builder/draft'
@@ -15,18 +16,10 @@ import { draftSaveInput } from './draft-save'
 
 const CHAIN = 11155111
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const tx: SafeTx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 3n,
-}
+const tx: SafeTx = completeTx(
+  { to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5', value: 1n, data: '0x', operation: 0 },
+  3n,
+)
 const draft: Draft = { chainId: CHAIN, safe: SAFE, tx, description: 'Send 1 wei', preset: 'send' }
 
 // Throwaway keys only
@@ -55,11 +48,10 @@ function snapshot(owners: readonly Address[] | undefined): SafeSnapshot {
   }
 }
 
-function setup() {
+/** Runs programs against one fresh in-memory store. */
+function storage() {
   const layer = Layer.succeed(Storage, makeStorage(memoryBackend()))
-  const run = <A, E>(eff: Effect.Effect<A, E, Storage>) =>
-    Effect.runPromise(Effect.provide(eff, layer))
-  return { run }
+  return <A, E>(eff: Effect.Effect<A, E, Storage>) => Effect.runPromise(Effect.provide(eff, layer))
 }
 
 describe('saving a draft (issue #29)', () => {
@@ -73,7 +65,7 @@ describe('saving a draft (issue #29)', () => {
   })
 
   it('repairs a poisoned record with the same safeTxHash, keeping only owner signatures', async () => {
-    const { run } = setup()
+    const run = storage()
     const ownerA = await sign()
     const strangers = await Promise.all(Array.from({ length: MAX_SIGNATURES - 1 }, sign))
     const poisoned = await verifyPackage(
