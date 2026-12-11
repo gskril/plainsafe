@@ -1,4 +1,4 @@
-// The app's one ManagedRuntime (SPEC §9.2). Query hooks call runtime.runPromise(program).
+// The app's one ManagedRuntime (SPEC §9.2). Programs are run through `run` (run.ts).
 import { Layer, ManagedRuntime } from 'effect'
 import { StorageLive } from '@/storage/service'
 import { RpcLive } from './rpc'

@@ -1,7 +1,7 @@
 import { Cause, type Effect, Exit, type ManagedRuntime } from 'effect'
 import { runtime } from './runtime'
 
-export type AppServices = ManagedRuntime.ManagedRuntime.Context<typeof runtime>
+type AppServices = ManagedRuntime.ManagedRuntime.Context<typeof runtime>
 
 /**
  * Run a program for a query or mutation. On failure, throw the tagged error itself (not a

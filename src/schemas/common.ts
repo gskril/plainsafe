@@ -10,6 +10,8 @@ export const Hex = Schema.TemplateLiteral('0x', Schema.String).pipe(
   Schema.filter((s) => /^0x([0-9a-fA-F]{2})*$/.test(s) || 'Expected 0x-prefixed hex bytes'),
 )
 
+export const Bytes32 = Hex.pipe(Schema.filter((h) => h.length === 66 || 'Expected 32 bytes'))
+
 /** Decimal string for a uint256 (no leading zeros, no sign). */
 export const Uint256String = Schema.String.pipe(
   Schema.pattern(/^(0|[1-9]\d{0,77})$/),
