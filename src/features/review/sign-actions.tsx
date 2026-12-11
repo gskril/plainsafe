@@ -142,12 +142,6 @@ export function SignButton(
       : 'Sign'
   return (
     <div className="flex flex-col items-end gap-2">
-      {state.kind === 'nonce-used' && (
-        <p className="text-sm text-muted-foreground" data-testid="sign-nonce-used">
-          Nonce {props.nonce.toString()} is already used onchain, so this transaction can never
-          execute and can't be signed.
-        </p>
-      )}
       {state.kind === 'no-wallet' && (
         <p className="text-sm text-muted-foreground">
           Connect an owner's wallet (top right) to sign.
