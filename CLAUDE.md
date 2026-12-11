@@ -1,6 +1,6 @@
 # Plain Safe
 
-A static, local-first web UI for Safe multisigs. **`SPEC.md` is the source of truth**; read the relevant section before changing anything. If the spec is wrong or incomplete, stop and ask. Don't quietly diverge. When a change is agreed, update `SPEC.md` in the same commit.
+A static, local-first web UI for Safe multisigs. **`SPEC.md` is the source of truth**; read the relevant section before changing anything. It states behaviour and rules, not implementation detail: keep it short, and keep its section numbers stable (code comments cite them). If the spec is wrong or incomplete, stop and ask. Don't quietly diverge. When a change is agreed, update `SPEC.md` in the same commit.
 
 ## Rules that must not be broken
 
@@ -35,7 +35,6 @@ See SPEC §9.4 for the directory layout and the screen/route map. Layers (SPEC �
 
 ## Working
 
-- Build in SPEC §16 order; P0 before P1.
 - After each step: `bun run test`, `bun run lint`, `bun run typecheck`, run the app and check the network log shows only the RPC, then commit.
 - Small, frequent commits on `main` (ETHGlobal disqualifies large single commits).
 - Keep the README "AI usage" section current.
