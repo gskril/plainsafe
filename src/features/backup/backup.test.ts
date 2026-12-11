@@ -57,6 +57,28 @@ const stored = (signatures: Awaited<ReturnType<typeof signed>>, note?: string): 
   updatedAt: '2026-09-25T00:00:00.000Z',
 })
 
+const backupOf = (stores: Record<string, unknown[]>) =>
+  JSON.stringify({
+    type: 'plainsafe/backup',
+    version: 1,
+    createdAt: '2026-09-25T00:00:00.000Z',
+    stores,
+  })
+
+/** Restores a backup holding `backup` where `here` is already stored: the package afterwards. */
+async function restoreOver(here: StoredPackage, backup: StoredPackage) {
+  const target = setup()
+  const key = packageKey(11155111, SAFE, here.package.hashes.safeTx)
+  await target.run(Effect.flatMap(Storage, (s) => s.put('packages', key, StoredPackage, here)))
+  const plan = await planRestore(backupOf({ packages: [Schema.encodeSync(StoredPackage)(backup)] }))
+  if (Either.isLeft(plan)) throw new Error(plan.left)
+  await target.run(applyRestore(plan.right))
+  const after = await target.run(
+    Effect.flatMap(Storage, (s) => s.getAll('packages', StoredPackage)),
+  )
+  return after.records[0]?.value.package
+}
+
 describe('Back up and Restore (SPEC §9.5)', () => {
   it('covers exactly the user-data stores', () => {
     expect(Object.keys(BACKUP_STORES).sort()).toEqual([...USER_DATA_STORES].sort())
@@ -115,66 +137,26 @@ describe('Back up and Restore (SPEC §9.5)', () => {
   it('merges package signatures by safeTxHash instead of replacing them', async () => {
     const [x, y] = await signed(2)
     if (!x || !y) throw new Error('no signatures')
-    const target = setup()
-    const key = packageKey(11155111, SAFE, stored([x]).package.hashes.safeTx)
-    await target.run(
-      Effect.flatMap(Storage, (s) => s.put('packages', key, StoredPackage, stored([x]))),
-    )
-    const file = {
-      type: 'plainsafe/backup',
-      version: 1,
-      createdAt: '2026-09-25T00:00:00.000Z',
-      stores: { packages: [Schema.encodeSync(StoredPackage)(stored([y]))] },
-    }
-    const plan = await planRestore(JSON.stringify(file))
-    if (Either.isLeft(plan)) throw new Error(plan.left)
-    await target.run(applyRestore(plan.right))
-    const after = await target.run(
-      Effect.flatMap(Storage, (s) => s.getAll('packages', StoredPackage)),
-    )
-    expect(after.records[0]?.value.package.signatures.map((s) => s.signer).sort()).toEqual(
-      [x.signer, y.signer].sort(),
-    )
+    const after = await restoreOver(stored([x]), stored([y]))
+    expect(after?.signatures.map((s) => s.signer).sort()).toEqual([x.signer, y.signer].sort())
   })
 
   it('fills in a note only the backup has, and keeps the one already here', async () => {
-    const restore = async (here: StoredPackage, backup: StoredPackage) => {
-      const target = setup()
-      const key = packageKey(11155111, SAFE, here.package.hashes.safeTx)
-      await target.run(Effect.flatMap(Storage, (s) => s.put('packages', key, StoredPackage, here)))
-      const plan = await planRestore(
-        JSON.stringify({
-          type: 'plainsafe/backup',
-          version: 1,
-          createdAt: '2026-09-25T00:00:00.000Z',
-          stores: { packages: [Schema.encodeSync(StoredPackage)(backup)] },
-        }),
-      )
-      if (Either.isLeft(plan)) throw new Error(plan.left)
-      await target.run(applyRestore(plan.right))
-      const after = await target.run(
-        Effect.flatMap(Storage, (s) => s.getAll('packages', StoredPackage)),
-      )
-      return after.records[0]?.value.package.note
-    }
-    expect(await restore(stored([]), stored([], 'From the backup'))).toBe('From the backup')
-    expect(await restore(stored([], 'Here'), stored([], 'From the backup'))).toBe('Here')
+    const backup = stored([], 'From the backup')
+    expect((await restoreOver(stored([]), backup))?.note).toBe('From the backup')
+    expect((await restoreOver(stored([], 'Here'), backup))?.note).toBe('Here')
   })
 
   it('counts tampered and malformed records as invalid, and ignores unknown stores', async () => {
     const pkg = Schema.encodeSync(StoredPackage)(stored([]))
     const tampered = { ...pkg, package: { ...pkg.package, tx: { ...pkg.package.tx, value: '2' } } }
-    const file = {
-      type: 'plainsafe/backup',
-      version: 1,
-      createdAt: '2026-09-25T00:00:00.000Z',
-      stores: {
+    const plan = await planRestore(
+      backupOf({
         packages: [tampered],
         addressbook: [{ chainId: '*', address: 'nope', label: 'x' }],
         somethingNew: [{}],
-      },
-    }
-    const plan = await planRestore(JSON.stringify(file))
+      }),
+    )
     if (Either.isLeft(plan)) throw new Error(plan.left)
     expect(plan.right.counts).toEqual({
       packages: { valid: 0, invalid: 1 },
