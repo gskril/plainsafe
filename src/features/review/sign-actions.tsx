@@ -10,7 +10,7 @@ import {
   signingRefused,
 } from '@/core/safety-rules'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
-import { describeError } from '@/lib/errors'
+import { errorLine } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import type { ReviewContext } from './review-screen'
 
@@ -178,11 +178,7 @@ export function SignButton(
           />
         </div>
       )}
-      {error && (
-        <p className="max-w-md text-right text-sm text-destructive">
-          {describeError(error).split('\n')[0]}
-        </p>
-      )}
+      {error && <p className="max-w-md text-right text-sm text-destructive">{errorLine(error)}</p>}
       {(state.kind === 'can-sign' || state.kind === 'checking' || state.kind === 'refused') && (
         <Button
           size="lg"

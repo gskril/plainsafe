@@ -1,40 +1,20 @@
 // Execution (SPEC §3.8): anyone can execute once there are enough owner signatures.
-import { ExternalLink } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { useConnection } from 'wagmi'
-import { explorerUrl } from '@/chains'
+import { ExplorerLink } from '@/components/explorer-link'
 import { Button } from '@/components/ui/button'
 import { planExecution } from '@/core/execution'
 import type { SafeTx } from '@/core/safe-tx'
 import type { Banner } from '@/core/safety-rules'
 import { approvalBlocked, CONFIRM_WORD } from '@/features/review/sign-actions'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
-import { describeError } from '@/lib/errors'
+import { errorLine } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
-import { cn } from '@/lib/utils'
-import { useChain } from '@/queries/settings'
 import type { PackageSignature } from '@/schemas/package'
 import { isExecuting } from './flow'
 import { useExecute } from './use-execute'
 
 const latest = (hashes: readonly Hex[]) => hashes[hashes.length - 1] as Hex
-
-/** The transaction on the chain's explorer. The URL comes from the chain config; never fetched. */
-export function ExplorerLink(props: { chainId: number; hash: Hex; className?: string }) {
-  const chain = useChain(props.chainId)
-  const href = chain && explorerUrl(chain, 'tx', props.hash)
-  if (!href) return null
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className={cn('inline-flex items-center gap-1 underline', props.className)}
-    >
-      explorer <ExternalLink className="size-3" />
-    </a>
-  )
-}
 
 export function ExecutePanel(props: {
   chainId: number
@@ -68,7 +48,7 @@ export function ExecutePanel(props: {
   const blocked =
     plan.kind === 'ready' && plan.prevalidatedFor ? approvalBlocked(props.review) : undefined
   const explorer = (hash: Hex) => <ExplorerLink chainId={props.chainId} hash={hash} />
-  const error = execute.error && describeError(execute.error).split('\n')[0]
+  const error = execute.error && errorLine(execute.error)
 
   // A transaction that's been sent comes first: what the Safe's nonce says can't hide it
   if (state.kind === 'done') {

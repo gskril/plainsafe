@@ -1,13 +1,14 @@
 // Create a Safe (SPEC §3.14): chain, owners, threshold → review (official contracts checked by
 // code hash, the new address known in advance) → the wallet sends one transaction to Safe's
 // factory → the new Safe is checked like any added one and saved to My Safes.
-import { ExternalLink, Plus, X } from 'lucide-react'
+
+import { Plus, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { type Address, bytesToHex } from 'viem'
 import { useConnection } from 'wagmi'
 import { useLocation } from 'wouter'
-import { explorerUrl } from '@/chains'
 import { AddressView } from '@/components/address'
+import { ExplorerLink } from '@/components/explorer-link'
 import { AddressField } from '@/components/inputs'
 import { Select } from '@/components/select'
 import { Button } from '@/components/ui/button'
@@ -20,7 +21,7 @@ import {
   ownersProblem,
   planCreation,
 } from '@/core/create-safe'
-import { describeError } from '@/lib/errors'
+import { describeError, errorLine } from '@/lib/errors'
 import { plural, shortAddress } from '@/lib/format'
 import { useKeyed } from '@/lib/keyed-store'
 import { useResolvedAddress } from '@/queries/ens'
@@ -255,7 +256,6 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
   const chain = useChain(plan.chainId)
   const chainName = chain?.name ?? `chain ${plan.chainId}`
   const { version, l2, singleton, factory, fallbackHandler } = plan.contracts
-  const txLink = 'txHash' in state && chain ? explorerUrl(chain, 'tx', state.txHash) : undefined
   const run = (resend: boolean) =>
     create.mutate(
       { name, resend },
@@ -319,7 +319,7 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
         )}
         {create.error && (
           <p className="text-destructive" data-testid="create-error">
-            {describeError(create.error).split('\n')[0]}
+            {errorLine(create.error)}
           </p>
         )}
         {(state.step === 'pending' || state.step === 'unconfirmed') && (
@@ -328,16 +328,7 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
             {state.step === 'pending'
               ? '…'
               : '. Check again to finish adding the Safe; the form stays locked until then.'}{' '}
-            {txLink && (
-              <a
-                href={txLink}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 underline"
-              >
-                explorer <ExternalLink className="size-3" />
-              </a>
-            )}
+            {'txHash' in state && <ExplorerLink chainId={plan.chainId} hash={state.txHash} />}
           </p>
         )}
         <Button

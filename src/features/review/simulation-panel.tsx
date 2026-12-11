@@ -9,6 +9,7 @@ import type { BalanceChange } from '@/core/simulation'
 import { SimulationReverted, SimulationUnavailable } from '@/effect/errors'
 import type { SimulationResult } from '@/features/simulation/program'
 import { describeError } from '@/lib/errors'
+import { plural } from '@/lib/format'
 import { useTokenMeta } from '@/queries/contracts'
 import { useNativeCurrency } from '@/queries/settings'
 import { useTokenUniverse } from '@/queries/tokens'
@@ -98,7 +99,7 @@ export function SimulationPanel({
           {r.events.length > 0 && (
             <details>
               <summary className="cursor-pointer opacity-80">
-                {r.events.length} event{r.events.length === 1 ? '' : 's'} emitted
+                {plural(r.events.length, 'event')} emitted
               </summary>
               <ul className="mt-1 flex flex-col gap-1">
                 {r.events.map((ev) => (

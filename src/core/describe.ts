@@ -235,7 +235,7 @@ function describeEns(
     const d = Number(BigInt(seconds as bigint) / 86_400n)
     if (d < 365) return plural(d, 'day')
     const years = Math.round((d / 365.25) * 10) / 10
-    return `${years} year${years === 1 ? '' : 's'}`
+    return plural(years, 'year')
   }
   switch (signature) {
     case 'setAddr(bytes32,address)':
