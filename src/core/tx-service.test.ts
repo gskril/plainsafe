@@ -132,14 +132,14 @@ describe('serviceNote', () => {
 })
 
 describe('parseSafeWalletLink', () => {
-  const safe = '0x91c32893216dE3eA0a55ABb9851f581d4503d39b'
+  const safe = RECORD.safe
   const hash = RECORD.safeTxHash
+  const parse = (prefix: string, idSafe = safe) =>
+    parseSafeWalletLink(
+      `https://app.safe.global/transactions/tx?safe=${prefix}:${safe}&id=multisig_${idSafe}_${hash}`,
+    )
   it('reads chain, Safe and safeTxHash from a transaction link', () => {
-    expect(
-      parseSafeWalletLink(
-        `https://app.safe.global/transactions/tx?safe=eth:${safe}&id=multisig_${safe}_${hash}`,
-      ),
-    ).toEqual({ chainId: 1, safe, safeTxHash: hash })
+    expect(parse('eth')).toEqual({ chainId: 1, safe, safeTxHash: hash })
     expect(
       parseSafeWalletLink(
         `https://app.safe.global/transactions/tx?id=multisig_${safe.toLowerCase()}_${hash}&safe=matic:${safe}`,
@@ -149,16 +149,8 @@ describe('parseSafeWalletLink', () => {
   it('refuses links it cannot read unambiguously', () => {
     const other = '0x0000000000000000000000000000000000000001'
     expect(parseSafeWalletLink(`https://app.safe.global/home?safe=eth:${safe}`)).toBeUndefined()
-    expect(
-      parseSafeWalletLink(
-        `https://app.safe.global/transactions/tx?safe=eth:${safe}&id=multisig_${other}_${hash}`,
-      ),
-    ).toBeUndefined()
-    expect(
-      parseSafeWalletLink(
-        `https://app.safe.global/transactions/tx?safe=nope:${safe}&id=multisig_${safe}_${hash}`,
-      ),
-    ).toBeUndefined()
+    expect(parse('eth', other)).toBeUndefined()
+    expect(parse('nope')).toBeUndefined()
     expect(parseSafeWalletLink('plainsafe:1:abc')).toBeUndefined()
   })
 })
@@ -187,9 +179,7 @@ describe('planPost', () => {
     expect(plan.confirm.map((s) => s.signer)).toEqual([owners[1]])
   })
   it('has nothing to propose without an owner signature', () => {
-    expect(planPost([sig(accounts[2] as (typeof accounts)[0])], owners, { exists: false })).toEqual(
-      { confirm: [] },
-    )
+    expect(planPost(sigs.slice(2), owners, { exists: false })).toEqual({ confirm: [] })
   })
 })
 
@@ -216,8 +206,8 @@ describe('proposeBody', () => {
 })
 
 describe('urls', () => {
+  const safe = '0x91c32893216dE3eA0a55ABb9851f581d4503d39b'
   it('builds api.safe.global URLs that end in a slash (netguard refuses redirects)', () => {
-    const safe = '0x91c32893216dE3eA0a55ABb9851f581d4503d39b'
     expect(txServiceUrls.safe(137, safe)).toBe(
       `https://api.safe.global/tx-service/pol/api/v1/safes/${safe}/`,
     )
@@ -228,7 +218,6 @@ describe('urls', () => {
     expect(() => txServiceUrls.safe(31337, safe)).toThrow()
   })
   it('pages pending transactions with an offset it builds itself', () => {
-    const safe = '0x91c32893216dE3eA0a55ABb9851f581d4503d39b'
     expect(txServiceUrls.pending(1, safe, 7n, 50)).toMatch(/&limit=50&offset=50$/)
     expect(() => txServiceUrls.pending(1, safe, 7n, -1)).toThrow()
   })
@@ -236,6 +225,9 @@ describe('urls', () => {
     const prefixes = Object.values(TX_SERVICE_CHAINS).map((c) => c.prefix)
     expect(new Set(prefixes).size).toBe(prefixes.length)
   })
+})
+
+describe('serviceVersion', () => {
   it('strips the L2 suffix from service versions', () => {
     expect(serviceVersion('1.3.0+L2')).toBe('1.3.0')
     expect(serviceVersion('1.5.0')).toBe('1.5.0')
@@ -248,13 +240,14 @@ describe('urls', () => {
 })
 
 describe('decodeServiceRecords', () => {
-  it('skips a record it cannot read without dropping the rest of the page', () => {
+  it('skips records it cannot read without dropping the rest of the page', () => {
     const { records, malformed } = decodeServiceRecords([
+      { ...RECORD, value: (2n ** 256n).toString() }, // out of range
       RECORD,
       { ...RECORD, to: 'not an address' },
     ])
     expect(records.map((r) => r.safeTxHash)).toEqual([RECORD.safeTxHash])
-    expect(malformed).toBe(1)
+    expect(malformed).toBe(2)
   })
   it('reads records with a long contract signature and a long origin', () => {
     const contract = {
@@ -284,14 +277,5 @@ describe('ServiceTx integers', () => {
     expect(ok({ value: (2n ** 256n).toString() })).toBe(false)
     expect(ok({ nonce: -1 })).toBe(false)
     expect(ok({ safeTxGas: 2 ** 53 })).toBe(false)
-  })
-
-  it('counts an out-of-range record as malformed and keeps the valid one after it', () => {
-    const { records, malformed } = decodeServiceRecords([
-      { ...RECORD, value: (2n ** 256n).toString() },
-      RECORD,
-    ])
-    expect(malformed).toBe(1)
-    expect(records.map((r) => r.safeTxHash)).toEqual([RECORD.safeTxHash])
   })
 })
