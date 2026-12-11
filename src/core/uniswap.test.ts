@@ -4,6 +4,7 @@ import {
   encodeFunctionData,
   erc20Abi,
   type Hex,
+  parseAbiParameters,
 } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { permit2Abi } from './known-abis'
@@ -101,19 +102,15 @@ describe('Universal Router 2.2.0 encoding', () => {
     expect(call.value).toBe(0n)
     const { args } = decodeFunctionData({ abi: universalRouterAbi, data: call.data })
     expect(args[0]).toBe('0x00')
-    // abi.decode(inputs, (address, uint256, uint256, bytes, bool, uint256[]))
     expect(args[1][0]).toBe(
-      encodeAbiParameters(
-        [
-          { type: 'address' },
-          { type: 'uint256' },
-          { type: 'uint256' },
-          { type: 'bytes' },
-          { type: 'bool' },
-          { type: 'uint256[]' },
-        ],
-        [SAFE, 1_000_000n, 990_000_000_000_000_000n, encodeV3Path(route), true, []],
-      ),
+      encodeAbiParameters(parseAbiParameters('address, uint256, uint256, bytes, bool, uint256[]'), [
+        SAFE,
+        1_000_000n,
+        990_000_000_000_000_000n,
+        encodeV3Path(route),
+        true,
+        [],
+      ]),
     )
     expect(args[2]).toBe(deadline)
   })
@@ -218,10 +215,10 @@ describe('Universal Router 2.2.0 encoding', () => {
   })
 })
 
-describe('the swap batch', () => {
-  const route: Route = { protocol: 'v3', path: [c.usdc, DAI], fees: [100] }
-  const p = plan({ route })
+/** USDC → DAI on one v3 pool. */
+const p = plan({ route: { protocol: 'v3', path: [c.usdc, DAI], fees: [100] } })
 
+describe('the swap batch', () => {
   it('approves Permit2 only when the allowance is too low, resetting a nonzero one first', () => {
     const kinds = (allowance: bigint) =>
       swapCalls(p, c, allowance).map((x) =>
@@ -301,8 +298,6 @@ describe('TWAP', () => {
 })
 
 describe('finding the swap in a Safe transaction', () => {
-  const route: Route = { protocol: 'v3', path: [c.usdc, DAI], fees: [100] }
-  const p = plan({ route })
   const MULTISEND = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
 
   it('finds a direct router call and the router call inside a batch', () => {
