@@ -1,7 +1,8 @@
 import { Effect, Either, Layer, Schema } from 'effect'
-import { type Address, zeroAddress } from 'viem'
+import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from '@/core/builders'
 import { makePackage } from '@/core/package'
 import { type SafeTx, safeTxTypedData } from '@/core/safe-tx'
 import { defaultSettings } from '@/features/settings/defaults'
@@ -21,18 +22,7 @@ function setup() {
 }
 
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const tx: SafeTx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 3n,
-}
+const tx: SafeTx = completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 1n), 3n)
 
 // Throwaway keys only
 async function signed(n: number) {

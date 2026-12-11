@@ -1,5 +1,6 @@
 import { type Address, encodeAbiParameters, encodeEventTopics, type Hex, zeroAddress } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { execTransactionData } from './execution'
 import {
   completeness,
@@ -13,18 +14,7 @@ import { type SafeTx, safeTxHashes } from './safe-tx'
 
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 const HASH: Hex = `0x${'ab'.repeat(32)}`
-const tx: SafeTx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 5n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 12n,
-}
+const tx: SafeTx = completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 5n), 12n)
 
 describe('decoding Safe logs (SPEC §11)', () => {
   it('reads v1.3.0 (unindexed) and v1.4.1+ (indexed) ExecutionSuccess', () => {

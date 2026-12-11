@@ -9,10 +9,10 @@ import {
   http,
   keccak256,
   parseAbi,
-  zeroAddress,
 } from 'viem'
 import { mainnet } from 'viem/chains'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from '@/core/builders'
 import { deployments, findSimulateTxAccessor } from '@/core/deployments'
 import { revertData } from '@/core/execution'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
@@ -40,18 +40,7 @@ const safeAbi = parseAbi([
 // Some of these Safes hold no ETH, so the tests give them 1 ETH to send from.
 const funded = (safe: Address) => ({ address: safe, balance: 10n ** 18n })
 
-const base = (nonce: bigint): SafeTx => ({
-  to: RECIPIENT,
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce,
-})
+const base = (nonce: bigint): SafeTx => completeTx(sendNative(RECIPIENT, 1n), nonce)
 
 describe.skipIf(!RPC)('simulation on Mainnet Safes (SPEC §7.5)', () => {
   const client = createPublicClient({ chain: mainnet, transport: http(RPC, { retryCount: 3 }) })

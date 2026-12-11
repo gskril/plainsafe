@@ -3,6 +3,7 @@ import { Effect, Either, Layer } from 'effect'
 import { type Address, type Hex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { completeTx, sendNative } from '@/core/builders'
 import { mergeSignatures, type VerifiedPackage, verifyPackage } from '@/core/package'
 import { type SafeTx, safeTxHashes, safeTxTypedData } from '@/core/safe-tx'
 import { PULL_LIMIT } from '@/core/tx-service'
@@ -44,18 +45,8 @@ const ownerA = account()
 const ownerB = account()
 const OWNERS = [ownerA.address, ownerB.address]
 
-const txAt = (nonce: bigint, value = 1n): SafeTx => ({
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce,
-})
+const txAt = (nonce: bigint, value = 1n): SafeTx =>
+  completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', value), nonce)
 
 const sign = async (a: Account, tx: SafeTx): Promise<PackageSignature> => ({
   signer: a.address,

@@ -1,6 +1,7 @@
 import { concat, getAddress, type Hex, numberToHex, pad, slice } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { safeTxHashes, safeTxTypedData } from './safe-tx'
 import {
   checkEip712SignatureBytes,
@@ -14,18 +15,7 @@ import {
 } from './signatures'
 
 const safe = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const tx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: '0x0000000000000000000000000000000000000000',
-  refundReceiver: '0x0000000000000000000000000000000000000000',
-  nonce: 4n,
-} as const
+const tx = completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 1n), 4n)
 
 describe('signatures', () => {
   it('recovers the signer of an eth_signTypedData_v4 signature over the safeTxHash', async () => {

@@ -1,23 +1,13 @@
-import { type Address, encodeFunctionData, erc20Abi, zeroAddress } from 'viem'
+import { type Address, encodeFunctionData, erc20Abi } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from '@/core/builders'
 import { safeManagementAbi } from '@/core/known-abis'
 import type { SafeTx } from '@/core/safe-tx'
 import { renderClearSigning } from './render'
 
 const safe: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 const USDC: Address = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48'
-const base: SafeTx = {
-  to: USDC,
-  value: 0n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 7n,
-}
+const base: SafeTx = completeTx(sendNative(USDC, 0n), 7n)
 const deps = {
   remote: false,
   userDescriptors: [],

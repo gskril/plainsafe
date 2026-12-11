@@ -13,12 +13,12 @@ import {
   keccak256,
   parseAbi,
   toHex,
-  zeroAddress,
 } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { mainnet } from 'viem/chains'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { checkAuthenticity } from '@/core/authenticity'
+import { completeTx, sendNative } from '@/core/builders'
 import { deployments } from '@/core/deployments'
 import { ownersSlot, SLOT, singletonFromSlot0, slot, word } from '@/core/safe-layout'
 import { type SafeTx, safeTxHashes, safeTxTypedData } from '@/core/safe-tx'
@@ -117,18 +117,7 @@ describe.skipIf(!RPC)('Safe assumptions on Mainnet (SPEC §4.4)', () => {
         read('getThreshold'),
         read('nonce'),
       ])
-      tx = {
-        to: '0x000000000000000000000000000000000000dEaD',
-        value: 0n,
-        data: '0x',
-        operation: 0,
-        safeTxGas: 0n,
-        baseGas: 0n,
-        gasPrice: 0n,
-        gasToken: zeroAddress,
-        refundReceiver: zeroAddress,
-        nonce,
-      }
+      tx = completeTx(sendNative('0x000000000000000000000000000000000000dEaD', 0n), nonce)
     })
 
     const getTransactionHash = (t: SafeTx) =>
