@@ -14,7 +14,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { type CreationPlan, ownersProblem, planCreation } from '@/core/create-safe'
+import {
+  type CreateVersion,
+  type CreationPlan,
+  ownersProblem,
+  planCreation,
+} from '@/core/create-safe'
 import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import { useKeyed } from '@/lib/keyed-store'
@@ -67,13 +72,22 @@ export function CreateSafe() {
   const addresses = owners.map((o) => o.address)
   const complete = addresses.every((a): a is Address => !!a)
   const problem = complete ? ownersProblem(addresses, t) : undefined
-  // The newest Safe version deployed on the chain; the predicted address depends on it
+  // The newest Safe version deployed on the chain. The predicted address depends on it, so the
+  // first answer per chain is pinned for this form: a later refetch (a restore invalidates every
+  // query) can't swap the address, and the lock, under a creation already sent.
   const version = useCreationVersion(chainId)
+  const [pinned, setPinned] = useState<Readonly<Record<number, CreateVersion>>>({})
+  const found = version.data
+  useEffect(() => {
+    if (chainId !== undefined && found)
+      setPinned((p) => (p[chainId] ? p : { ...p, [chainId]: found }))
+  }, [chainId, found])
+  const chainVersion = chainId === undefined ? undefined : (pinned[chainId] ?? found)
   const plan =
-    chainId !== undefined && version.data && complete && !problem
+    chainId !== undefined && chainVersion && complete && !problem
       ? planCreation({
           chainId,
-          version: version.data,
+          version: chainVersion,
           owners: addresses,
           threshold: t,
           saltNonce,
@@ -166,13 +180,24 @@ export function CreateSafe() {
             />
           </div>
           {problem && <p className="text-sm text-destructive">{problem}</p>}
-          {version.isLoading && (
+          {!chainVersion && version.isLoading && (
             <p className="text-sm text-muted-foreground">
               Checking Safe's contracts on this chain…
             </p>
           )}
-          {version.error && (
-            <p className="text-sm text-destructive">{describeError(version.error)}</p>
+          {!chainVersion && version.error && (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-sm text-destructive">{describeError(version.error)}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={version.isFetching}
+                onClick={() => version.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
           )}
           {!reviewing && (
             <Button type="submit" className="self-start" disabled={!plan}>
