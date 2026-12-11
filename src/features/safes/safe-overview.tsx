@@ -45,6 +45,7 @@ import { useChain } from '@/queries/settings'
 import { useSwapContracts } from '@/queries/swap'
 import { AuthenticityBadge, AuthenticityDetails } from './authenticity-badge'
 import type { SafeSnapshot } from './load-safe'
+import { SafeReadError } from './safe-summary'
 import { hasSafe, safeRecord } from './store'
 import { useSafeParams } from './use-safe-params'
 
@@ -165,19 +166,7 @@ function Overview({ chainId, address }: { chainId: number; address: Address }) {
       </header>
 
       {safe.isPending && <p className="text-muted-foreground">Reading the Safe…</p>}
-      {safe.error && (
-        <div className="flex flex-col gap-2">
-          <p className="text-destructive">{describeError(safe.error)}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={() => void safe.refetch()}
-          >
-            Retry
-          </Button>
-        </div>
-      )}
+      {safe.error && <SafeReadError error={safe.error} onRetry={() => void safe.refetch()} />}
       {safe.data && (
         <>
           <div className="flex flex-wrap gap-2">

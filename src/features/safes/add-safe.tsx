@@ -15,7 +15,7 @@ import { useLabelOf, useSafe, useSafeList, useSaveSafe, useSetLabels } from '@/q
 import { useLoadedSettings } from '@/queries/settings'
 import { AddChain } from './add-chain'
 import type { SafeSnapshot } from './load-safe'
-import { SafeFacts } from './safe-summary'
+import { SafeFacts, SafeReadError } from './safe-summary'
 import { hasSafe, safeRecord } from './store'
 
 export function AddSafe() {
@@ -68,17 +68,7 @@ export function AddSafe() {
         <p className="text-muted-foreground">Reading the Safe at the latest block…</p>
       )}
       {target && safe.error && (
-        <div className="flex flex-col gap-2">
-          <p className="text-destructive">{describeError(safe.error)}</p>
-          <Button
-            variant="outline"
-            size="sm"
-            className="self-start"
-            onClick={() => void safe.refetch()}
-          >
-            Retry
-          </Button>
-        </div>
+        <SafeReadError error={safe.error} onRetry={() => void safe.refetch()} />
       )}
       {target && safe.data && <Result safe={safe.data} />}
     </div>

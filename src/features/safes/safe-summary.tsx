@@ -1,6 +1,8 @@
 // The facts about a Safe read at one pinned block (SPEC §3.2), as Add a Safe shows them.
 import { formatUnits } from 'viem'
 import { AddressView } from '@/components/address'
+import { Button } from '@/components/ui/button'
+import { describeError } from '@/lib/errors'
 import { useChainName, useNativeCurrency } from '@/queries/settings'
 import { AuthenticityBadge, AuthenticityDetails } from './authenticity-badge'
 import type { SafeSnapshot } from './load-safe'
@@ -54,6 +56,18 @@ export function SafeFacts({ safe }: { safe: SafeSnapshot }) {
           </ul>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Why the Safe couldn't be read, with a Retry. */
+export function SafeReadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="text-destructive">{describeError(error)}</p>
+      <Button variant="outline" size="sm" className="self-start" onClick={onRetry}>
+        Retry
+      </Button>
     </div>
   )
 }
