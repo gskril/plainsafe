@@ -8,7 +8,7 @@ import { TooltipButton } from '@/components/tooltip-button'
 import { Button } from '@/components/ui/button'
 import { describeCall, tokenLookup } from '@/core/describe'
 import { type SafeTx, safeTxHashes } from '@/core/safe-tx'
-import type { Banner } from '@/core/safety-rules'
+import { type Banner, nonceBanner } from '@/core/safety-rules'
 import { AuthenticityBadge } from '@/features/safes/authenticity-badge'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { SwapPanel } from '@/features/swap/swap-panel'
@@ -43,6 +43,11 @@ export function ReviewScreen(props: {
   description?: string | undefined
   /** A package note: always shown as unverified (SPEC §6). */
   note?: string | undefined
+  /**
+   * The recorded execution (SPEC §3.8), shown where the safety banners start. It stands in for the
+   * "nonce already used" banner, which would only repeat it.
+   */
+  executed?: ReactNode
   /** Everything below the hashes: signature progress, then the main button. */
   children: (ctx: ReviewContext) => ReactNode
 }) {
@@ -52,7 +57,10 @@ export function ReviewScreen(props: {
     useTxAnalysis(chainId, safeAddress, tx)
   const hashes = safeTxHashes(chainId, safeAddress, tx)
   const clear = useClearSigning(chainId, safe.data, tx, hashes.safeTx)
-  const simulation = useSimulation(chainId, safe.data, tx, hashes.safeTx)
+  // Executed, or its nonce used by another transaction: it can't run again, so simulating it
+  // against today's state (with the nonce forced back) would only predict a failure (SPEC §7.5)
+  const settled = !!props.executed || (safe.data?.nonce !== undefined && tx.nonce < safe.data.nonce)
+  const simulation = useSimulation(chainId, settled ? undefined : safe.data, tx, hashes.safeTx)
   const currency = useNativeCurrency(chainId)
   const tokens = useTokenUniverse(chainId)
   // SPEC §7.1: clear signing leads when it describes the call
@@ -63,6 +71,16 @@ export function ReviewScreen(props: {
     (analysis.decoded
       ? describeCall(tx, analysis.decoded, safeAddress, currency, tokenLookup(tokens))
       : 'Checking…')
+  // The nonce banner comes from the Safe alone, so it shows even if the target can't be inspected.
+  // A recorded execution's callout stands in for it.
+  const nonce =
+    !props.executed && safe.data?.nonce !== undefined
+      ? nonceBanner(tx.nonce, safe.data.nonce)
+      : undefined
+  const banners = [
+    ...(analysis.banners?.filter((b) => b.rule !== 'nonce') ?? []),
+    ...(nonce ? [nonce] : []),
+  ]
   const decodedView = analysis.decoded && (
     <DecodedView
       chainId={chainId}
@@ -111,7 +129,8 @@ export function ReviewScreen(props: {
       )}
 
       {/* 4. Safety banners come first so they can't be missed */}
-      {analysis.banners && <SafetyBanners banners={analysis.banners} />}
+      {props.executed}
+      {banners.length > 0 && <SafetyBanners banners={banners} />}
       {(inspection.error || innerFailures.length > 0) && (
         <div className="flex flex-col items-start gap-1 text-sm" data-testid="inspection-error">
           {inspection.error && (
@@ -175,10 +194,10 @@ export function ReviewScreen(props: {
         </p>
       )}
       <WhatsabiChecks tx={tx} inspection={inspection.data} />
-      <SwapPanel chainId={chainId} safe={safeAddress} tx={tx} />
+      <SwapPanel chainId={chainId} safe={safeAddress} tx={tx} settled={settled} />
 
       {/* 5. Simulation (SPEC §7.5) */}
-      {safe.data && (
+      {safe.data && !settled && (
         <SimulationPanel
           chainId={chainId}
           query={simulation}

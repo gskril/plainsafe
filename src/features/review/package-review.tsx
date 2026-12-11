@@ -58,7 +58,13 @@ function Loaded({
   }
   const { verified, execution } = stored.data
   return (
-    <ReviewScreen chainId={chainId} safeAddress={safe} tx={verified.tx} note={verified.pkg.note}>
+    <ReviewScreen
+      chainId={chainId}
+      safeAddress={safe}
+      tx={verified.tx}
+      note={verified.pkg.note}
+      executed={execution && <ExecutionState chainId={chainId} execution={execution} />}
+    >
       {(ctx) => (
         <PackageSections
           ctx={ctx}
@@ -104,7 +110,6 @@ function PackageSections({
   )
   return (
     <>
-      {execution && <ExecutionState chainId={chainId} execution={execution} />}
       <SignatureProgress
         chainId={chainId}
         safe={snapshot}

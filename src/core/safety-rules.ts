@@ -258,22 +258,29 @@ export function safetyBanners(input: SafetyInput): Banner[] {
     })
   }
 
-  if (input.onchainNonce !== undefined && tx.nonce !== input.onchainNonce) {
-    out.push({
-      rule: 'nonce',
-      severity: 'info',
-      title:
-        tx.nonce < input.onchainNonce
-          ? `Nonce ${tx.nonce} is already used`
-          : `Nonce ${tx.nonce} is in the future`,
-      body:
-        tx.nonce < input.onchainNonce
-          ? `The Safe's nonce is ${input.onchainNonce}. This transaction can never execute.`
-          : `The Safe's nonce is ${input.onchainNonce}. This transaction waits until nonces ${input.onchainNonce}–${tx.nonce - 1n} execute, or replaces a queued one with the same nonce.`,
-    })
-  }
+  const nonce =
+    input.onchainNonce !== undefined ? nonceBanner(tx.nonce, input.onchainNonce) : undefined
+  if (nonce) out.push(nonce)
 
   return out.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity])
+}
+
+/**
+ * The transaction's nonce against the Safe's. It needs only the Safe, so the review shows it even
+ * while the target can't be inspected: a used nonce settles the transaction either way.
+ */
+export function nonceBanner(nonce: bigint, onchainNonce: bigint): Banner | undefined {
+  if (nonce === onchainNonce) return undefined
+  return {
+    rule: 'nonce',
+    severity: 'info',
+    title:
+      nonce < onchainNonce ? `Nonce ${nonce} is already used` : `Nonce ${nonce} is in the future`,
+    body:
+      nonce < onchainNonce
+        ? `The Safe's nonce is ${onchainNonce}. This transaction can never execute.`
+        : `The Safe's nonce is ${onchainNonce}. This transaction waits until nonces ${onchainNonce}–${nonce - 1n} execute, or replaces a queued one with the same nonce.`,
+  }
 }
 
 /** Signing is refused outright for an unverified Safe (SPEC §4.1). */

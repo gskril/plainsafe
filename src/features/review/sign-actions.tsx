@@ -87,10 +87,11 @@ function signState(args: {
   /** Owners who approved the hash onchain (approveHash). */
   approvedBy?: readonly string[] | undefined
 }): SignState {
+  // It can never execute, so a signature (or an approval, which costs gas) would be for nothing.
+  // Known from the Safe alone, so it doesn't wait for the target's checks.
+  if (args.safe?.nonce !== undefined && args.nonce < args.safe.nonce) return { kind: 'nonce-used' }
   if (args.pending || !args.banners || !args.safe) return { kind: 'checking' }
   if (signingRefused(args.banners)) return { kind: 'refused' }
-  // It can never execute, so a signature (or an approval, which costs gas) would be for nothing
-  if (args.safe.nonce !== undefined && args.nonce < args.safe.nonce) return { kind: 'nonce-used' }
   if (!args.account) return { kind: 'no-wallet' }
   const a = args.account.toLowerCase()
   if (!args.safe.owners?.some((o) => o.toLowerCase() === a))
@@ -142,12 +143,6 @@ export function SignButton(
       : 'Sign'
   return (
     <div className="flex flex-col items-end gap-2">
-      {state.kind === 'nonce-used' && (
-        <p className="text-sm text-muted-foreground" data-testid="sign-nonce-used">
-          Nonce {props.nonce.toString()} is already used onchain, so this transaction can never
-          execute and can't be signed.
-        </p>
-      )}
       {state.kind === 'no-wallet' && (
         <p className="text-sm text-muted-foreground">
           Connect an owner's wallet (top right) to sign.

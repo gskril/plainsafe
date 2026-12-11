@@ -13,27 +13,42 @@ import { routeText, useCoin, useSymbols } from './coins'
 const RED_BOX =
   'rounded-md border border-red-300 bg-red-50 p-2 text-red-900 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200'
 
-export function SwapPanel(props: { chainId: number; safe: Address; tx: SafeTx }) {
+/** `settled`: executed or its nonce used, so only what was signed is shown, with no live quote. */
+export function SwapPanel(props: {
+  chainId: number
+  safe: Address
+  tx: SafeTx
+  settled?: boolean
+}) {
   const contracts = useSwapContracts(props.chainId)
   if (!contracts.data) return null
   const swap = swapInTx(props.tx, props.safe, contracts.data)
   if (!swap) return null
-  return <SwapDetails chainId={props.chainId} contracts={contracts.data} swap={swap} />
+  return (
+    <SwapDetails
+      chainId={props.chainId}
+      contracts={contracts.data}
+      swap={swap}
+      settled={!!props.settled}
+    />
+  )
 }
 
 function SwapDetails({
   chainId,
   contracts,
   swap,
+  settled,
 }: {
   chainId: number
   contracts: UniswapContracts
   swap: SwapSummary
+  settled: boolean
 }) {
   const sell = useCoin(chainId, swap.sell)
   const buy = useCoin(chainId, swap.buy)
   const symbol = useSymbols(chainId)
-  const fresh = useRequote(chainId, contracts, swap.route, swap.amountIn)
+  const fresh = useRequote(chainId, contracts, settled ? undefined : swap.route, swap.amountIn)
   const expired = Number(swap.deadline) * 1000 <= Date.now()
   const now = fresh.data?.amountOut
   const below = now !== undefined && now < swap.minOut
@@ -53,7 +68,7 @@ function SwapDetails({
         <dt className="text-muted-foreground">Deadline</dt>
         <dd>{new Date(Number(swap.deadline) * 1000).toLocaleString()}</dd>
       </dl>
-      {expired ? (
+      {settled ? null : expired ? (
         <p className={RED_BOX} data-testid="swap-expired">
           This swap expired. Create a new one.
         </p>
@@ -87,10 +102,12 @@ function SwapDetails({
           </TooltipButton>
         </p>
       )}
-      <p className="text-xs text-muted-foreground">
-        When you execute, consider sending the transaction through a private RPC in your wallet (for
-        example MEV Blocker's), so the swap can't be front-run.
-      </p>
+      {!settled && (
+        <p className="text-xs text-muted-foreground">
+          When you execute, consider sending the transaction through a private RPC in your wallet
+          (for example MEV Blocker's), so the swap can't be front-run.
+        </p>
+      )}
     </section>
   )
 }

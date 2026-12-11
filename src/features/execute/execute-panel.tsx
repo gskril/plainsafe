@@ -169,13 +169,8 @@ export function ExecutePanel(props: {
       </p>
     )
   }
-  if (tx.nonce < safe.nonce) {
-    return (
-      <p className="text-right text-sm text-muted-foreground">
-        Nonce {tx.nonce.toString()} is already used onchain (executed or replaced).
-      </p>
-    )
-  }
+  // The review's nonce banner already says it can never execute
+  if (tx.nonce < safe.nonce) return null
   if (plan.kind === 'missing') {
     return (
       <p className="text-right text-sm text-muted-foreground">
