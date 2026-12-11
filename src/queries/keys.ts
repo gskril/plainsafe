@@ -2,8 +2,6 @@
 // with JSON.stringify, which cannot serialize bigint.
 import type { Address, Hex } from 'viem'
 
-const block = (n?: bigint) => (n === undefined ? [] : [n.toString()])
-
 export const keys = {
   /** User data from IndexedDB (not chain state). */
   settings: () => ['settings'] as const,
@@ -18,8 +16,7 @@ export const keys = {
   savedAbi: (chainId: number, codeHash: Hex) =>
     ['user', 'abi', chainId, codeHash.toLowerCase()] as const,
   rpcCaps: (rpcUrl: string) => ['rpc-caps', rpcUrl] as const,
-  safe: (chainId: number, address: Address, blockNumber?: bigint) =>
-    ['safe', chainId, address.toLowerCase(), ...block(blockNumber)] as const,
+  safe: (chainId: number, address: Address) => ['safe', chainId, address.toLowerCase()] as const,
   allBalances: () => ['balances'] as const,
   balances: (chainId: number, safe: Address, tokenSetHash: string) =>
     ['balances', chainId, safe.toLowerCase(), tokenSetHash] as const,
