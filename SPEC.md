@@ -164,7 +164,7 @@ TheDAO Security Fund's [Production-Ready Local-First Safe UI RFP](https://initia
 
 A Safe is identified by **(chainId, address)**. The same address on two chains is two different Safes.
 
-**Renaming** (added 2026-12-10): the overview's menu has **Rename**, which turns the title into a text field. The name is the Safe's address book label for its chain, so it shows wherever the address appears. Enter or leaving the field saves it, Escape cancels, and an empty name removes the label for that chain.
+**Renaming** (added 2026-12-10): the overview's menu has **Rename**, which turns the title into a text field. The name is the Safe's address book label for its chain, so it shows wherever the address appears. Enter or leaving the field saves it, Escape cancels, and an empty name removes the label for that chain. A label for all chains is never changed here: a name set here overrides it on this chain, and clearing that name shows it again. A failed save keeps the field open with the error. Moving to another Safe drops an unsaved name.
 
 ### 3.3 Building a transaction
 
