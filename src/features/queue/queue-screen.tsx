@@ -207,6 +207,15 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
           const tx = p.verified.tx
           const execLink =
             p.execution && chain ? explorerUrl(chain, 'tx', p.execution.txHash) : undefined
+          const summary = (
+            <RowSummary
+              chainId={chainId}
+              safe={safe}
+              snapshot={snapshot.data}
+              tx={tx}
+              safeTxHash={item.safeTxHash}
+            />
+          )
           return (
             <li
               key={item.safeTxHash}
@@ -223,13 +232,7 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
                     href={`${base}/tx/${item.safeTxHash}`}
                     className="leading-6 hover:underline"
                   >
-                    <RowSummary
-                      chainId={chainId}
-                      safe={safe}
-                      snapshot={snapshot.data}
-                      tx={tx}
-                      safeTxHash={item.safeTxHash}
-                    />
+                    {summary}
                   </Link>
                 ) : (
                   // Only on the service: there's nothing stored to link to yet, so this saves it
@@ -245,13 +248,7 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
                         .then(() => navigate(`${base}/tx/${item.safeTxHash}`))
                     }
                   >
-                    <RowSummary
-                      chainId={chainId}
-                      safe={safe}
-                      snapshot={snapshot.data}
-                      tx={tx}
-                      safeTxHash={item.safeTxHash}
-                    />
+                    {summary}
                   </button>
                 )}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">

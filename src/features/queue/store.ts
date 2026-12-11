@@ -4,12 +4,7 @@ import { Data, Effect, Either, Option } from 'effect'
 import type { Address, Hex } from 'viem'
 import { mergeSignatures, type VerifiedPackage, verifyPackage } from '@/core/package'
 import { InvalidRecord } from '@/effect/errors'
-import {
-  type PackageSource,
-  packageKey,
-  StoredPackage,
-  type StoredPackage as StoredPackageType,
-} from '@/schemas/stored-package'
+import { type PackageSource, packageKey, StoredPackage } from '@/schemas/stored-package'
 import { Storage } from '@/storage/service'
 
 export class PackageNotFound extends Data.TaggedError('PackageNotFound')<{
@@ -18,11 +13,11 @@ export class PackageNotFound extends Data.TaggedError('PackageNotFound')<{
 
 interface LoadedPackage {
   readonly verified: VerifiedPackage
-  readonly execution?: StoredPackageType['execution']
+  readonly execution?: StoredPackage['execution']
   readonly source?: PackageSource
 }
 
-const reverify = (key: string, stored: StoredPackageType) =>
+const reverify = (key: string, stored: StoredPackage) =>
   Effect.gen(function* () {
     const v = yield* Effect.promise(() => verifyPackage(stored.package))
     if (Either.isLeft(v))
@@ -81,7 +76,7 @@ export const savePackage = (
     const signatures = prev
       ? mergeSignatures(prev.package.signatures, v.signatures, owners)
       : v.signatures
-    const record: StoredPackageType = {
+    const record: StoredPackage = {
       package: prev
         ? {
             ...prev.package,
@@ -103,7 +98,7 @@ export const setExecution = (
   chainId: number,
   safe: Address,
   safeTxHash: Hex,
-  execution: NonNullable<StoredPackageType['execution']>,
+  execution: NonNullable<StoredPackage['execution']>,
 ) =>
   Effect.gen(function* () {
     const storage = yield* Storage
