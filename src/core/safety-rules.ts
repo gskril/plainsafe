@@ -101,21 +101,19 @@ function callBanners(
   // Batches are decoded one level deep, so a MultiSend nested inside a batch (or one whose
   // calldata isn't a well-formed batch) stays opaque and keeps the warning (issue #27).
   if (call.operation === 1 && !(targetIsVerifiedMultiSend && decoded.kind === 'batch')) {
-    out.push(
-      targetIsVerifiedMultiSend
+    out.push({
+      rule: 'delegatecall',
+      severity: 'red',
+      ...(targetIsVerifiedMultiSend
         ? {
-            rule: 'delegatecall',
-            severity: 'red',
             title: 'DELEGATECALL to a MultiSend whose calls are not checked',
             body: `${call.to} is a verified MultiSend, but Plain Safe could not inspect the calls this batch makes with this Safe's authority: batches are only decoded one level deep. With the full MultiSend (not MultiSendCallOnly), those calls can include a DELEGATECALL that takes over this Safe. Only sign if you know exactly why this is needed.`,
           }
         : {
-            rule: 'delegatecall',
-            severity: 'red',
             title: 'DELEGATECALL to an unknown contract',
             body: `DELEGATECALL runs ${call.to}'s code with this Safe's storage and funds. It can take over this Safe. Only sign if you know exactly why this is needed.`,
-          },
-    )
+          }),
+    })
   }
 
   if (

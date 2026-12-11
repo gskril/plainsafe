@@ -105,9 +105,8 @@ export function parseArg(param: Param, text: string, path = param.name || 'value
 export function argPlaceholder(param: Param): string {
   if (arrayOf.test(param.type)) return '["…", "…"] (JSON)'
   if (param.type === 'tuple') return '{ … } (JSON)'
-  if (param.type === 'address') return '0x…'
+  if (param.type === 'address' || param.type.startsWith('bytes')) return '0x…'
   if (param.type === 'bool') return 'true or false'
-  if (param.type.startsWith('bytes')) return '0x…'
   if (/int/.test(param.type)) return 'whole number (base units)'
   return ''
 }
