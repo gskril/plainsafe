@@ -14,12 +14,17 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { type CreationPlan, ownersProblem, planCreation } from '@/core/create-safe'
+import {
+  type CreateVersion,
+  type CreationPlan,
+  ownersProblem,
+  planCreation,
+} from '@/core/create-safe'
 import { describeError } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
 import { useKeyed } from '@/lib/keyed-store'
 import { useResolvedAddress } from '@/queries/ens'
-import { useCreationCheck } from '@/queries/safes'
+import { useCreationCheck, useCreationVersion } from '@/queries/safes'
 import { useChain, useLoadedSettings } from '@/queries/settings'
 import { AddTabs, ChainPicker } from './add-safe'
 import {
@@ -67,9 +72,21 @@ export function CreateSafe() {
   const addresses = owners.map((o) => o.address)
   const complete = addresses.every((a): a is Address => !!a)
   const problem = complete ? ownersProblem(addresses, t) : undefined
+  // The newest Safe version deployed on the chain; the predicted address depends on it. It's held
+  // from Review until the next edit (and edits are locked while a creation is under way), so a
+  // refetch (a restore invalidates every query) can't swap the address under the one reviewed.
+  const version = useCreationVersion(chainId)
+  const [held, setHeld] = useState<CreateVersion>()
+  const chainVersion = held ?? version.data
   const plan =
-    chainId !== undefined && complete && !problem
-      ? planCreation({ chainId, owners: addresses, threshold: t, saltNonce })
+    chainId !== undefined && chainVersion && complete && !problem
+      ? planCreation({
+          chainId,
+          version: chainVersion,
+          owners: addresses,
+          threshold: t,
+          saltNonce,
+        })
       : undefined
 
   // Any edit goes back to the form: the review is always of what's shown
@@ -78,6 +95,7 @@ export function CreateSafe() {
     (...a: A) => {
       f(...a)
       setReviewing(false)
+      setHeld(undefined)
     }
   const setOwner = (id: number, patch: Partial<OwnerInput>) =>
     setOwners((list) => list.map((o) => (o.id === id ? { ...o, ...patch } : o)))
@@ -93,7 +111,9 @@ export function CreateSafe() {
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault()
-          if (plan) setReviewing(true)
+          if (!plan) return
+          setHeld(plan.contracts.version)
+          setReviewing(true)
         }}
       >
         <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
@@ -158,6 +178,25 @@ export function CreateSafe() {
             />
           </div>
           {problem && <p className="text-sm text-destructive">{problem}</p>}
+          {!chainVersion && version.isLoading && (
+            <p className="text-sm text-muted-foreground">
+              Checking Safe's contracts on this chain…
+            </p>
+          )}
+          {!chainVersion && version.error && (
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-sm text-destructive">{describeError(version.error)}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={version.isFetching}
+                onClick={() => version.refetch()}
+              >
+                Try again
+              </Button>
+            </div>
+          )}
           {!reviewing && (
             <Button type="submit" className="self-start" disabled={!plan}>
               Review

@@ -81,6 +81,8 @@ export const keys = {
   /** Signers recovered from an execution's signatures: pure, so not tied to a chain. */
   executedSigners: (safeTxHash: Hex, signatures: Hex) =>
     ['executed-signers', safeTxHash.toLowerCase(), signatures.toLowerCase()] as const,
+  /** SPEC §3.14: the version a new Safe on this chain gets (the newest deployed there). */
+  creationVersion: (chainId: number) => ['creation-version', chainId] as const,
   /** SPEC §3.14: the pre-flight checks for creating the Safe at `address`, as sent from `from`. */
   safeCreation: (chainId: number, address: Address, from?: Address) =>
     ['safe-creation', chainId, address.toLowerCase(), from?.toLowerCase() ?? ''] as const,
