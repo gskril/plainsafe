@@ -2,6 +2,7 @@
 import { Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { plural } from '@/lib/format'
 import { useRemoveAbi, useSaveAbi, useSavedAbis } from '@/queries/contracts'
 import { useChainName } from '@/queries/settings'
 
@@ -46,7 +47,7 @@ export function AbiSettings() {
                   />
                   <span className="truncate font-mono text-xs text-muted-foreground">
                     {chainName(r.chainId)} · implementation {r.implementation} · code{' '}
-                    {r.codeHash.slice(0, 10)}… · {functions} function{functions === 1 ? '' : 's'}
+                    {r.codeHash.slice(0, 10)}… · {plural(functions, 'function')}
                   </span>
                 </div>
                 <Button

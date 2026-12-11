@@ -6,6 +6,7 @@ import { FileButton } from '@/components/file-button'
 import { Button } from '@/components/ui/button'
 import { planRestore, type RestorePlan } from '@/features/backup/backup'
 import { describeError, WALLET_ENDPOINT } from '@/lib/errors'
+import { plural } from '@/lib/format'
 import { originOf } from '@/netguard'
 import { useBackup, useRestore } from '@/queries/backup'
 import { CAPABILITIES } from './capabilities'
@@ -91,7 +92,7 @@ function Restore() {
           disabled={apply.isPending || plan.records.length === 0}
           onClick={() => apply.mutate(plan, { onSuccess: () => setPlan(undefined) })}
         >
-          Restore {plan.records.length} record{plan.records.length === 1 ? '' : 's'}
+          Restore {plural(plan.records.length, 'record')}
         </Button>
       )}
       {apply.isSuccess && <p className="text-sm">Restored.</p>}
