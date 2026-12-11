@@ -61,6 +61,14 @@ async function inspect(chain: Record<string, Hex>, storage: Storage, to: Address
 /** Slot 0 holding `implementation`, as a Safe proxy keeps its singleton. */
 const slot0 = (implementation: Address) => ({ [pad('0x0')]: pad(implementation) })
 
+// Mainnet: an ENSv2 registry clone, the VerifiableFactory proxy logic, then UserRegistryImpl
+const ensChain = {
+  [ENS_CLONE]: ensCloneCode,
+  [VERIFIABLE_PROXY]: verifiableFactoryProxyCode,
+  [USER_REGISTRY_IMPL]: userRegistryImplCode,
+}
+const ensStorage = { [ENS_CLONE]: { [EIP1967_IMPL]: pad(USER_REGISTRY_IMPL) } }
+
 const factorySelectors = [
   'createProxyWithNonce(address,bytes,uint256)',
   'getChainId()',
@@ -112,21 +120,14 @@ describe('selectors after following proxies', () => {
   })
 
   it('follows an EIP-1167 clone of an EIP-1967 proxy with the slot read at the clone', async () => {
-    // Mainnet: an ENSv2 registry clone, the VerifiableFactory proxy logic, then UserRegistryImpl.
     // The logic runs under DELEGATECALL, so the implementation is in the clone's slot, and the
     // slot at the logic contract is empty.
-    const chain = {
-      [ENS_CLONE]: ensCloneCode,
-      [VERIFIABLE_PROXY]: verifiableFactoryProxyCode,
-      [USER_REGISTRY_IMPL]: userRegistryImplCode,
-    }
-    const storage = { [ENS_CLONE]: { [EIP1967_IMPL]: pad(USER_REGISTRY_IMPL) } }
     const setResolver = toFunctionSelector('function setResolver(uint256,address)')
     expect(setResolver).toBe('0xbc7b6d62')
 
     // whatsabi alone stops at the logic contract, whose bytecode doesn't have the function
     const alone = await whatsabi.autoload(ENS_CLONE, {
-      provider: chainOf(lower(chain), lower(storage)),
+      provider: chainOf(lower(ensChain), lower(ensStorage)),
       abiLoader: false,
       signatureLookup: false,
       followProxies: true,
@@ -134,7 +135,7 @@ describe('selectors after following proxies', () => {
     })
     expect(alone.address.toLowerCase()).toBe(VERIFIABLE_PROXY.toLowerCase())
 
-    const r = await inspect(chain, storage, ENS_CLONE)
+    const r = await inspect(ensChain, ensStorage, ENS_CLONE)
     expect(r.path).toEqual([ENS_CLONE, VERIFIABLE_PROXY, USER_REGISTRY_IMPL])
     expect(r.implementation).toBe(USER_REGISTRY_IMPL)
     expect(r.isProxy).toBe(true)
@@ -161,13 +162,7 @@ describe('selectors after following proxies', () => {
   })
 
   it('stops at the read limit before sending more reads', async () => {
-    const chain = lower({
-      [ENS_CLONE]: ensCloneCode,
-      [VERIFIABLE_PROXY]: verifiableFactoryProxyCode,
-      [USER_REGISTRY_IMPL]: userRegistryImplCode,
-    })
-    const storage = lower({ [ENS_CLONE]: { [EIP1967_IMPL]: pad(USER_REGISTRY_IMPL) } })
-    const base = chainOf(chain, storage)
+    const base = chainOf(lower(ensChain), lower(ensStorage))
     let sent = 0
     const counting = Object.create(base) as typeof base
     counting.getCode = (a) => {
