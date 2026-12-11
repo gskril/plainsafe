@@ -2,7 +2,7 @@
 
 This is the contract for what Plain Safe does and the rules it must not break. It states behaviour and decisions, not implementation detail: the code is the reference for how. Code comments cite sections as `SPEC §x.y`, so **section numbers are stable**: add to a section, don't renumber.
 
-The original build spec, with its measurements, test records and the reasoning behind each decision, is frozen at [`docs/planning/spec-full.md`](docs/planning/spec-full.md).
+It began as a much longer build plan, with measurements, test records and the reasoning behind each decision. That version is in the git history (`git log -- SPEC.md`).
 
 ## 0. Summary
 
