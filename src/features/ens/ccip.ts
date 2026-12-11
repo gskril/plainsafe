@@ -5,13 +5,6 @@
 import { type Address, type Hex, isHex } from 'viem'
 import { netguard } from '@/netguard'
 
-class CcipReadDisabled extends Error {
-  constructor() {
-    super('off-chain name (CCIP-read disabled)')
-    this.name = 'CcipReadDisabled'
-  }
-}
-
 export async function ccipRequest({
   data,
   sender,
@@ -21,7 +14,7 @@ export async function ccipRequest({
   sender: Address
   urls: readonly string[]
 }): Promise<Hex> {
-  if (!netguard.getPolicy().ccipRead) throw new CcipReadDisabled()
+  if (!netguard.getPolicy().ccipRead) throw new Error('off-chain name (CCIP-read disabled)')
   let error: Error = new Error('No gateway answered')
   for (const url of urls) {
     const method = url.includes('{data}') ? 'GET' : 'POST'

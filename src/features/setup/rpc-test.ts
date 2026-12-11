@@ -8,8 +8,7 @@ import { rememberSimulationSupport } from '@/features/simulation/program'
 
 type SimulationSupport =
   | { readonly status: 'supported' }
-  | { readonly status: 'unsupported'; readonly reason: string }
-  | { readonly status: 'temporary'; readonly reason: string }
+  | { readonly status: 'unsupported' | 'temporary'; readonly reason: string }
 
 export interface RpcTestResult {
   readonly chainId: number
