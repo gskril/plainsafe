@@ -7,8 +7,7 @@ import type { SafeTx } from '@/core/safe-tx'
 import { run } from '@/effect/run'
 import { parseUserDescriptor } from '@/features/clear-signing/parse-descriptor'
 import { renderClearSigning } from '@/features/clear-signing/render'
-import type { SafeContext } from '@/features/clear-signing/resolver'
-import { loadBundle } from '@/features/clear-signing/resolver'
+import { loadBundle, type SafeContext } from '@/features/clear-signing/resolver'
 import {
   descriptorCache,
   listUserDescriptors,

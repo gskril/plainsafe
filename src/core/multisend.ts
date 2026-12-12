@@ -44,8 +44,7 @@ export function encodeMultiSend(calls: readonly BatchCall[]): Hex {
 export function decodeMultiSend(data: Hex): BatchCall[] | undefined {
   let packed: Hex
   try {
-    const d = decodeFunctionData({ abi: multiSendAbi, data })
-    packed = d.args[0]
+    packed = decodeFunctionData({ abi: multiSendAbi, data }).args[0]
   } catch {
     return undefined
   }

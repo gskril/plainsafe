@@ -59,18 +59,15 @@ export const useTokenSetHash = (tokens: readonly { readonly address: string }[] 
     [tokens],
   )
 
-function useInvalidate() {
-  const queryClient = useQueryClient()
-  return () => {
-    void queryClient.invalidateQueries({ queryKey: keys.tokenLists() })
-    void queryClient.invalidateQueries({ queryKey: keys.myTokens() })
-    void queryClient.invalidateQueries({ queryKey: keys.allBalances() })
-  }
-}
-
 export function useTokenMutations() {
-  const invalidate = useInvalidate()
-  const opts = { onSuccess: invalidate }
+  const queryClient = useQueryClient()
+  const opts = {
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: keys.tokenLists() })
+      void queryClient.invalidateQueries({ queryKey: keys.myTokens() })
+      void queryClient.invalidateQueries({ queryKey: keys.allBalances() })
+    },
+  }
   return {
     saveList: useMutation({ mutationFn: (r: TokenListRecord) => run(saveTokenList(r)), ...opts }),
     setEnabled: useMutation({

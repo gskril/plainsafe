@@ -3,12 +3,11 @@
 import { Schema } from 'effect'
 import { Address, ChainId, LinkUrl, Origin, RpcUrl } from './common'
 
-export const RpcConfig = Schema.Union(
+const RpcConfig = Schema.Union(
   Schema.TaggedStruct('url', { url: RpcUrl }),
   /** Reads go through the injected EIP-1193 provider, so the page itself makes no requests. */
   Schema.TaggedStruct('wallet', {}),
 )
-export type RpcConfig = typeof RpcConfig.Type
 
 const NativeCurrency = Schema.Struct({
   name: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(64)),

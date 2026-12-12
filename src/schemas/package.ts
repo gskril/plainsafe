@@ -1,9 +1,8 @@
 // Package format v1 (SPEC §6). Everything in a package is untrusted: it is decoded with this
 // schema, its hashes are recomputed, and every signature is recovered.
 import { Schema } from 'effect'
-import { Address, ChainId, Hex, Uint256String } from './common'
+import { Address, Bytes32, ChainId, Hex, Uint256String } from './common'
 
-const Bytes32 = Hex.pipe(Schema.filter((h) => h.length === 66 || 'Expected 32 bytes'))
 const Calldata = Hex.pipe(
   Schema.filter((h) => h.length <= 2 + 2 * 256 * 1024 || 'Calldata over 256 KB'),
 )

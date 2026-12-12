@@ -68,15 +68,6 @@ export type TwapCheck =
   | { readonly kind: 'ok' | 'worse'; readonly shortfall: number }
   | { readonly kind: 'unavailable' }
 
-interface SwapQuote {
-  readonly block: bigint
-  readonly best: Quote
-  /** How many routes returned a quote, out of how many were asked. */
-  readonly quoted: number
-  readonly asked: number
-  readonly twap: TwapCheck
-}
-
 /**
  * The 30-minute TWAP of each hop's v3 pool, turned into the output it implies. A missing pool or
  * too little price history (observe reverts) means no check for this route.
@@ -142,13 +133,8 @@ export const quoteSwap = (chainId: number, c: UniswapContracts, intent: SwapInte
     const best = bestQuote(quotes)
     if (!best) return undefined
     const twap = yield* twapCheck(chainId, c, best.route, intent.amountIn, best.amountOut, block)
-    return {
-      block,
-      best,
-      quoted: quotes.length,
-      asked: routes.length,
-      twap,
-    } satisfies SwapQuote
+    // `quoted`: how many routes returned a quote, out of the `asked`
+    return { block, best, quoted: quotes.length, asked: routes.length, twap }
   })
 
 /** A fresh quote for exactly this route (review and execute, SPEC §3.13). */

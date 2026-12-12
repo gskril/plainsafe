@@ -1,5 +1,5 @@
 // netguard (SPEC §8.1): every outbound request from this global scope goes through here.
-// Framework-free and dependency-free, so it can be installed first in main.tsx and in workers.
+// Framework-free and dependency-free, so it can be installed first in boot.tsx and in workers.
 import { createNetLog, type EntryPatch, type NetLog, type NewEntry, type Transport } from './log'
 
 export const UNTAGGED = 'untagged'

@@ -1,10 +1,9 @@
 // #/safe/:chainId/:address/tx/:safeTxHash: a stored package (SPEC §3.4–§3.8).
-import { ExternalLink } from 'lucide-react'
 import { type Address, type Hex, isHex } from 'viem'
 import { useConnection } from 'wagmi'
 import { useLocation, useParams } from 'wouter'
-import { explorerUrl } from '@/chains'
 import { Callout } from '@/components/callout'
+import { ExplorerLink } from '@/components/explorer-link'
 import { NotFound } from '@/components/layout/not-found'
 import { Button } from '@/components/ui/button'
 import { cancelTx, isCancel } from '@/core/builders'
@@ -19,7 +18,6 @@ import { describeError } from '@/lib/errors'
 import { useApprovals, useApproveHash } from '@/queries/approvals'
 import { useExecutionApprovals } from '@/queries/history'
 import { usePackage } from '@/queries/packages'
-import { useChain } from '@/queries/settings'
 import type { StoredPackage } from '@/schemas/stored-package'
 import { type ReviewContext, ReviewScreen } from './review-screen'
 import { confirmationIdentity, SignButton, useTypedConfirmation } from './sign-actions'
@@ -200,8 +198,6 @@ function ExecutionState({
   chainId: number
   execution: NonNullable<StoredPackage['execution']>
 }) {
-  const chain = useChain(chainId)
-  const link = chain ? explorerUrl(chain, 'tx', execution.txHash) : undefined
   const ok = execution.status === 'executed'
   return (
     <div data-testid="execution-state" data-status={execution.status}>
@@ -210,16 +206,7 @@ function ExecutionState({
         title={ok ? 'Executed' : 'Executed, but the inner call failed (ExecutionFailure)'}
       >
         <span className="font-mono text-xs break-all">{execution.txHash}</span>
-        {link && (
-          <a
-            href={link}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-2 inline-flex items-center gap-1 underline"
-          >
-            explorer <ExternalLink className="size-3" />
-          </a>
-        )}
+        <ExplorerLink chainId={chainId} hash={execution.txHash} className="ml-2" />
       </Callout>
     </div>
   )

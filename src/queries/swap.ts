@@ -17,7 +17,7 @@ export function useSwapContracts(chainId: number) {
 
 export function useSwapQuote(
   chainId: number,
-  contracts: UniswapContracts | null | undefined,
+  contracts: UniswapContracts,
   intent: SwapIntent | undefined,
 ) {
   return useQuery({
@@ -25,10 +25,8 @@ export function useSwapQuote(
       ? keys.swapQuote(chainId, intent.sell, intent.buy, intent.amountIn)
       : ['swap-quote', chainId, 'none'],
     queryFn: () =>
-      contracts && intent
-        ? run(quoteSwap(chainId, contracts, intent)).then((q) => q ?? null)
-        : null,
-    enabled: !!contracts && !!intent && intent.amountIn > 0n,
+      intent ? run(quoteSwap(chainId, contracts, intent)).then((q) => q ?? null) : null,
+    enabled: !!intent && intent.amountIn > 0n,
     // Prices move: a quote older than this is refreshed while the screen is open
     staleTime: 15_000,
     refetchInterval: 30_000,
@@ -40,27 +38,23 @@ const routeKey = (r: Route) => `${r.protocol}:${r.path.join('>')}:${r.fees.join(
 /** A fresh quote for exactly the signed route (review and execute, SPEC §3.13). */
 export function useRequote(
   chainId: number,
-  contracts: UniswapContracts | null | undefined,
+  contracts: UniswapContracts,
   route: Route | undefined,
-  amountIn: bigint | undefined,
+  amountIn: bigint,
 ) {
   return useQuery({
-    queryKey:
-      route && amountIn !== undefined
-        ? keys.requote(chainId, routeKey(route), amountIn)
-        : ['requote', chainId, 'none'],
-    queryFn: () =>
-      contracts && route && amountIn !== undefined
-        ? run(requote(chainId, contracts, route, amountIn))
-        : null,
-    enabled: !!contracts && !!route && amountIn !== undefined,
+    queryKey: route
+      ? keys.requote(chainId, routeKey(route), amountIn)
+      : ['requote', chainId, 'none'],
+    queryFn: () => (route ? run(requote(chainId, contracts, route, amountIn)) : null),
+    enabled: !!route,
     staleTime: 15_000,
     // Kept fresh while the review (and its Execute button) is open
     refetchInterval: 30_000,
   })
 }
 
-/** The Safe transaction for a swap plan, with the TWAP check (SPEC §3.13). */
+/** The Safe transaction for a swap plan (SPEC §3.13). */
 export function useBuiltSwap(
   safe: SafeSnapshot,
   contracts: UniswapContracts,

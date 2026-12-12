@@ -193,7 +193,7 @@ export function OwnersAndThreshold({ safe, onResult }: PresetProps) {
     action === 'add' ? owners.length + 1 : action === 'remove' ? owners.length - 1 : owners.length
   // A threshold picked for another action can be above this one's options: cap it, so the value
   // used is the one the select shows. (A select whose value matches no option shows its first
-  // one, and choosing that fires no change, so e.g. removing an owner of a 2-of-2 was stuck.)
+  // one, and choosing that fires no change.)
   const maxThreshold = Math.max(ownerCountAfter, 1)
   const t = BigInt(Math.min(Number(newThreshold), maxThreshold))
   const fresh = useResolvedAddress(safe.chainId, newOwner).address

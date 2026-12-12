@@ -4,20 +4,22 @@ import {
   encodeFunctionData,
   erc20Abi,
   parseAbiParameters,
-  zeroAddress,
 } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, contractCall } from './builders'
 import { decodeBatch, decodeCalldata } from './decode'
 import { describeCall } from './describe'
 import { knownAbis, safeManagementAbi } from './known-abis'
 import { type BatchCall, encodeMultiSend } from './multisend'
 import type { SafeTx } from './safe-tx'
 import {
+  type Banner,
   isUnverified,
   needsTypedConfirmation,
   type SafetyInput,
   safetyBanners,
   signingRefused,
+  type TargetFacts,
 } from './safety-rules'
 import {
   ADDRESS_THIS,
@@ -37,19 +39,22 @@ const transfer = encodeFunctionData({
   functionName: 'transfer',
   args: ['0x0000000000000000000000000000000000000001', 5n],
 })
-const base: SafeTx = {
-  to: token,
-  value: 0n,
-  data: transfer,
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 5n,
-}
+const base = completeTx(contractCall(token, 0n, transfer), 5n)
+const changeThreshold = encodeFunctionData({
+  abi: safeManagementAbi,
+  functionName: 'changeThreshold',
+  args: [2n],
+})
 const sources = knownAbis.map((k) => ({ source: k.name, abi: k.abi }))
+const eth = { symbol: 'ETH', decimals: 18 }
+
+/** whatsabi's facts about a contract whose bytecode has these selectors. */
+const contract = (...selectors: string[]): TargetFacts => ({
+  hasCode: true,
+  selectors: new Set(selectors),
+  isDelegatedEoa: false,
+})
+const eoa: TargetFacts = { hasCode: false, selectors: new Set(), isDelegatedEoa: false }
 
 function input(tx: SafeTx, extra: Partial<SafetyInput> = {}): SafetyInput {
   return {
@@ -63,11 +68,12 @@ function input(tx: SafeTx, extra: Partial<SafetyInput> = {}): SafetyInput {
     onchainNonce: 5n,
     targetIsVerifiedMultiSend: false,
     // By default the target's bytecode contains the called function
-    target: { hasCode: true, selectors: new Set([tx.data.slice(0, 10)]), isDelegatedEoa: false },
+    target: contract(tx.data.slice(0, 10)),
     ...extra,
   }
 }
-const rules = (i: SafetyInput) => safetyBanners(i).map((b) => `${b.severity}:${b.rule}`)
+const tags = (banners: readonly Banner[]) => banners.map((b) => `${b.severity}:${b.rule}`)
+const rules = (i: SafetyInput) => tags(safetyBanners(i))
 
 describe('safety rules (SPEC §7.4)', () => {
   it('a plain decoded ERC-20 transfer at the current nonce has no banners', () => {
@@ -76,24 +82,21 @@ describe('safety rules (SPEC §7.4)', () => {
 
   it('red: delegatecall to anything but a code-hash-verified MultiSend, with typed confirmation', () => {
     const b = safetyBanners(input({ ...base, operation: 1 }))
-    expect(b.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
+    expect(tags(b)).toContain('red:delegatecall')
     expect(needsTypedConfirmation(b)).toBe(true)
   })
 
   it('red: a verified MultiSend whose calldata is not a decoded batch is not exempt (#27)', () => {
     // Its calls weren't inspected, so the code-hash match alone doesn't make it safe
     const b = safetyBanners(input({ ...base, operation: 1 }, { targetIsVerifiedMultiSend: true }))
-    expect(b.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
+    expect(tags(b)).toContain('red:delegatecall')
     expect(needsTypedConfirmation(b)).toBe(true)
   })
 
   it('orange: owner, threshold, module, guard and fallback handler changes on the Safe itself', () => {
-    const data = encodeFunctionData({
-      abi: safeManagementAbi,
-      functionName: 'changeThreshold',
-      args: [2n],
-    })
-    expect(rules(input({ ...base, to: safe, data }))).toEqual(['orange:owner-change'])
+    expect(rules(input({ ...base, to: safe, data: changeThreshold }))).toEqual([
+      'orange:owner-change',
+    ])
     const guard = encodeFunctionData({
       abi: safeManagementAbi,
       functionName: 'setGuard',
@@ -104,12 +107,9 @@ describe('safety rules (SPEC §7.4)', () => {
 
   it('yellow: calldata that cannot be decoded, which also changes the button', () => {
     const b = safetyBanners(
-      input(
-        { ...base, data: '0xdeadbeef00' },
-        { target: { hasCode: true, selectors: new Set(['0xdeadbeef']), isDelegatedEoa: false } },
-      ),
+      input({ ...base, data: '0xdeadbeef00' }, { target: contract('0xdeadbeef') }),
     )
-    expect(b.map((x) => `${x.severity}:${x.rule}`)).toEqual(['yellow:undecoded'])
+    expect(tags(b)).toEqual(['yellow:undecoded'])
     expect(isUnverified(b)).toBe(true)
   })
 
@@ -121,40 +121,29 @@ describe('safety rules (SPEC §7.4)', () => {
 
   it('info: nonce different from the onchain nonce', () => {
     const b = safetyBanners(input({ ...base, nonce: 7n }))
-    expect(b.map((x) => `${x.severity}:${x.rule}`)).toEqual(['info:nonce'])
+    expect(tags(b)).toEqual(['info:nonce'])
     expect(b[0]?.title).toMatch(/future/)
     expect(safetyBanners(input({ ...base, nonce: 4n }))[0]?.title).toMatch(/already used/)
   })
 
   it('yellow: whatsabi finds no code at the target, or the selector missing from its bytecode', () => {
-    expect(
-      rules(
-        input(base, { target: { hasCode: false, selectors: new Set(), isDelegatedEoa: false } }),
-      ),
-    ).toEqual(['yellow:target-no-code'])
-    expect(
-      rules(
-        input(base, {
-          target: { hasCode: true, selectors: new Set(['0x095ea7b3']), isDelegatedEoa: false },
-        }),
-      ),
-    ).toEqual(['yellow:selector-missing'])
+    expect(rules(input(base, { target: eoa }))).toEqual(['yellow:target-no-code'])
+    expect(rules(input(base, { target: contract('0x095ea7b3') }))).toEqual([
+      'yellow:selector-missing',
+    ])
   })
 
   it('red: an unknown or unsupported singleton refuses signing', () => {
     const b = safetyBanners(input(base, { safeVerified: false }))
-    expect(b.map((x) => `${x.severity}:${x.rule}`)).toEqual(['red:unsupported-safe'])
+    expect(tags(b)).toEqual(['red:unsupported-safe'])
     expect(signingRefused(b)).toBe(true)
   })
 
   it('sorts red, orange, yellow, then info', () => {
-    const data = encodeFunctionData({
-      abi: safeManagementAbi,
-      functionName: 'changeThreshold',
-      args: [2n],
-    })
     expect(
-      rules(input({ ...base, to: safe, data, nonce: 9n, gasPrice: 1n, operation: 1 })),
+      rules(
+        input({ ...base, to: safe, data: changeThreshold, nonce: 9n, gasPrice: 1n, operation: 1 }),
+      ),
     ).toEqual(['red:delegatecall', 'yellow:refund', 'info:nonce'])
   })
 })
@@ -186,6 +175,10 @@ describe('batches (MultiSend, P1)', () => {
   // delegatecalls below onchain.
   const MULTISEND: Address = '0x38869bf66a61cF6bDB996A6aE40D5853Fd43B526'
   const other: Address = '0x000000000000000000000000000000000000dEaD'
+  const plain: BatchCall = { operation: 0, to: token, value: 0n, data: transfer }
+  const unknown: BatchCall = { operation: 1, to: other, value: 0n, data: '0x' }
+  // A nested batch targets the same full MultiSend v1.4.1 deployment
+  const verifiedMultiSend = { ...contract('0x8d80ff0a'), isVerifiedMultiSend: true }
   const decodeInner = (c: BatchCall) =>
     decodeCalldata(c.data, c.to === safe ? [{ source: 'Safe', abi: safeManagementAbi }] : sources)
   const batch = (calls: BatchCall[], extra: Partial<SafetyInput> = {}) => {
@@ -197,24 +190,8 @@ describe('batches (MultiSend, P1)', () => {
         decoded,
         targetIsVerifiedMultiSend: true,
         innerTargets: new Map([
-          [
-            token.toLowerCase(),
-            {
-              hasCode: true,
-              selectors: new Set([transfer.slice(0, 10)]),
-              isDelegatedEoa: false,
-              isVerifiedMultiSend: false,
-            },
-          ],
-          [
-            other.toLowerCase(),
-            {
-              hasCode: false,
-              selectors: new Set(),
-              isDelegatedEoa: false,
-              isVerifiedMultiSend: false,
-            },
-          ],
+          [token.toLowerCase(), { ...contract(transfer.slice(0, 10)), isVerifiedMultiSend: false }],
+          [other.toLowerCase(), { ...eoa, isVerifiedMultiSend: false }],
         ]),
         ...extra,
       }),
@@ -222,7 +199,7 @@ describe('batches (MultiSend, P1)', () => {
   }
 
   it('a verified batch of plain calls has no banners', () => {
-    expect(batch([{ operation: 0, to: token, value: 0n, data: transfer }])).toEqual([])
+    expect(batch([plain])).toEqual([])
   })
 
   it('applies every call rule to each call, naming the call', () => {
@@ -232,10 +209,10 @@ describe('batches (MultiSend, P1)', () => {
       args: [other, 1n],
     })
     const banners = batch([
-      { operation: 0, to: token, value: 0n, data: transfer },
+      plain,
       { operation: 0, to: safe, value: 0n, data: addOwner },
       { operation: 0, to: other, value: 0n, data: '0xdeadbeef' },
-      { operation: 1, to: other, value: 0n, data: '0x' },
+      unknown,
     ])
     expect(banners.map((b) => `${b.severity}:${b.rule}:${b.call}`)).toEqual([
       'red:delegatecall:4',
@@ -248,26 +225,10 @@ describe('batches (MultiSend, P1)', () => {
   })
 
   it('flags an unknown delegatecall behind a nested verified MultiSend like a direct one (#27)', () => {
-    const unknown: BatchCall = { operation: 1, to: other, value: 0n, data: '0x' }
-    const verifiedMultiSend = {
-      hasCode: true,
-      selectors: new Set(['0x8d80ff0a']),
-      isDelegatedEoa: false,
-      isVerifiedMultiSend: true,
-    }
     const extra = {
       innerTargets: new Map([
-        // The nested batch targets the same full MultiSend v1.4.1 deployment
         [MULTISEND.toLowerCase(), verifiedMultiSend],
-        [
-          other.toLowerCase(),
-          {
-            hasCode: true,
-            selectors: new Set<string>(),
-            isDelegatedEoa: false,
-            isVerifiedMultiSend: false,
-          },
-        ],
+        [other.toLowerCase(), { ...contract(), isVerifiedMultiSend: false }],
       ]),
     }
     const direct = batch([unknown], extra)
@@ -286,30 +247,23 @@ describe('batches (MultiSend, P1)', () => {
 
   it('keeps the warning at the depth limit, even for a nested batch of plain calls (#27)', () => {
     // Batches are decoded one level deep; whatever lies past that is never inspected
-    const verifiedMultiSend = {
-      hasCode: true,
-      selectors: new Set(['0x8d80ff0a']),
-      isDelegatedEoa: false,
-      isVerifiedMultiSend: true,
-    }
-    const plain: BatchCall = { operation: 0, to: token, value: 0n, data: transfer }
     const nested = batch(
       [{ operation: 1, to: MULTISEND, value: 0n, data: encodeMultiSend([plain]) }],
       { innerTargets: new Map([[MULTISEND.toLowerCase(), verifiedMultiSend]]) },
     )
-    expect(nested.map((x) => `${x.severity}:${x.rule}`)).toContain('red:delegatecall')
+    expect(tags(nested)).toContain('red:delegatecall')
     expect(needsTypedConfirmation(nested)).toBe(true)
   })
 
   it('summarizes a batch from its calls', () => {
     const calls: BatchCall[] = [
       { operation: 0, to: other, value: 10n ** 16n, data: '0x' },
-      { operation: 0, to: token, value: 0n, data: transfer },
-      { operation: 0, to: token, value: 0n, data: transfer },
+      plain,
+      plain,
     ]
     const tx: SafeTx = { ...base, to: MULTISEND, operation: 1, data: encodeMultiSend(calls) }
     const decoded = decodeBatch(tx.data, 'MultiSend v1.4.1', decodeInner)
-    expect(decoded && describeCall(tx, decoded, safe, { symbol: 'ETH', decimals: 18 })).toBe(
+    expect(decoded && describeCall(tx, decoded, safe, eth)).toBe(
       'Batch of 3 calls: send 0.01 ETH to 0x0000…dEaD; transfer tokens (0x7b79…E7f9) to 0x0000…0001; …',
     )
   })
@@ -353,9 +307,9 @@ describe('Universal Router rules (SPEC §3.13)', () => {
     )
     expect(rules(routerInput(call.data))).toEqual([])
     // The decoded kind feeds the summary too
-    expect(
-      describeCall(base, routerInput(call.data).decoded, safe, { symbol: 'ETH', decimals: 18 }),
-    ).toBe('Swap on Uniswap v3 through the Universal Router')
+    expect(describeCall(base, routerInput(call.data).decoded, safe, eth)).toBe(
+      'Swap on Uniswap v3 through the Universal Router',
+    )
   })
 
   it('is red when the output goes to another address', () => {

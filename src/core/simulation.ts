@@ -170,13 +170,7 @@ export type BalanceChange =
   | { readonly kind: 'native'; readonly delta: bigint }
   | { readonly kind: 'erc20'; readonly token: Address; readonly delta: bigint }
   | {
-      readonly kind: 'erc721'
-      readonly token: Address
-      readonly id: bigint
-      readonly delta: bigint
-    }
-  | {
-      readonly kind: 'erc1155'
+      readonly kind: 'erc721' | 'erc1155'
       readonly token: Address
       readonly id: bigint
       readonly delta: bigint

@@ -26,13 +26,11 @@ export interface StorageApi {
     value: A,
   ) => Effect.Effect<void, StorageError | InvalidRecord>
   readonly remove: (store: StoreName, key: string) => Effect.Effect<void, StorageError>
-  readonly clear: (store: StoreName) => Effect.Effect<void, StorageError>
   readonly getAllWithPrefix: <A, I>(
     store: StoreName,
     prefix: string,
     schema: Schema.Schema<A, I>,
   ) => Effect.Effect<Loaded<A>, StorageError>
-  readonly removePrefix: (store: StoreName, prefix: string) => Effect.Effect<void, StorageError>
   /** Several records, each encoded with its schema, written in one transaction. */
   readonly putMany: (
     writes: ReadonlyArray<Write<unknown, unknown>>,
@@ -56,16 +54,15 @@ export const write = <A, I>(
 
 export class Storage extends Context.Tag('Storage')<Storage, StorageApi>() {}
 
-const message = (e: ParseResult.ParseError) => ParseResult.TreeFormatter.formatErrorSync(e)
+const invalid = (store: StoreName, key: string) => (e: ParseResult.ParseError) =>
+  new InvalidRecord({ store, key, message: ParseResult.TreeFormatter.formatErrorSync(e) })
 
 export function makeStorage(backend: Backend): StorageApi {
   const run = <T>(op: string, store: StoreName, f: () => Promise<T>) =>
     Effect.tryPromise({ try: f, catch: (cause) => new StorageError({ op, store, cause }) })
 
   const decode = <A, I>(store: StoreName, key: string, schema: Schema.Schema<A, I>, raw: unknown) =>
-    Schema.decodeUnknown(schema)(raw).pipe(
-      Effect.mapError((e) => new InvalidRecord({ store, key, message: message(e) })),
-    )
+    Schema.decodeUnknown(schema)(raw).pipe(Effect.mapError(invalid(store, key)))
 
   /** Decode each row; invalid ones are set aside and reported, never used (SPEC §9.5). */
   const decodeRows = <A, I>(
@@ -75,19 +72,17 @@ export function makeStorage(backend: Backend): StorageApi {
   ) =>
     Effect.gen(function* () {
       const records: { key: string; value: A }[] = []
-      const invalid: InvalidRecord[] = []
+      const rejected: InvalidRecord[] = []
       for (const row of yield* rows) {
         const result = yield* Effect.either(decode(store, row.key, schema, row.value))
         if (result._tag === 'Right') records.push({ key: row.key, value: result.right })
-        else invalid.push(result.left)
+        else rejected.push(result.left)
       }
-      return { records, invalid } satisfies Loaded<A>
+      return { records, invalid: rejected } satisfies Loaded<A>
     })
 
   const encode = <A, I>(store: StoreName, key: string, schema: Schema.Schema<A, I>, value: A) =>
-    Schema.encode(schema)(value).pipe(
-      Effect.mapError((e) => new InvalidRecord({ store, key, message: message(e) })),
-    )
+    Schema.encode(schema)(value).pipe(Effect.mapError(invalid(store, key)))
 
   return {
     get: (store, key, schema) =>
@@ -130,9 +125,6 @@ export function makeStorage(backend: Backend): StorageApi {
       }),
 
     remove: (store, key) => run('delete', store, () => backend.delete(store, key)),
-    removePrefix: (store, prefix) =>
-      run('deletePrefix', store, () => backend.deletePrefix(store, prefix)),
-    clear: (store) => run('clear', store, () => backend.clear(store)),
   }
 }
 
@@ -148,18 +140,13 @@ export function memoryBackend(): Backend & { data: Map<string, unknown> } {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .filter(([key]) => key.startsWith(k(store, prefix)))
       .map(([key, value]) => ({ key: key.slice(store.length + 1), value: structuredClone(value) }))
-  const drop = async (store: string, prefix: string) => {
-    for (const key of [...data.keys()]) if (key.startsWith(k(store, prefix))) data.delete(key)
-  }
   return {
     data,
     get: async (store, key) => structuredClone(data.get(k(store, key))),
     getAll: (store) => rows(store, ''),
     put: async (store, key, value) => void data.set(k(store, key), structuredClone(value)),
     delete: async (store, key) => void data.delete(k(store, key)),
-    clear: (store) => drop(store, ''),
     getPrefix: rows,
-    deletePrefix: drop,
     putMany: async (writes) => {
       for (const w of writes) data.set(k(w.store, w.key), structuredClone(w.value))
     },

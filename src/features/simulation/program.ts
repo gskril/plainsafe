@@ -151,6 +151,8 @@ export const simulate = (chainId: number, safe: SafeSnapshot, tx: SafeTx, safeTx
     const key = supportKey(chain.rpc, chainId)
     const version = safe.authenticity.status === 'verified' ? safe.authenticity.version : undefined
     const owner = safe.owners?.[0]
+    const reverted = (level: 1 | 2, o: { reason: string; gasUsed?: bigint }) =>
+      new SimulationReverted({ level, block: safe.block, reason: o.reason, gasUsed: o.gasUsed })
 
     let why = "Your RPC doesn't support eth_simulateV1."
     if (owner && support.get(key) !== 'unsupported') {
@@ -158,13 +160,7 @@ export const simulate = (chainId: number, safe: SafeSnapshot, tx: SafeTx, safeTx
       if (Either.isRight(r)) {
         support.set(key, 'supported')
         const { call, outcome } = r.right
-        if (!outcome.ok)
-          return yield* new SimulationReverted({
-            level: 1,
-            block: safe.block,
-            reason: outcome.reason,
-            gasUsed: outcome.gasUsed,
-          })
+        if (!outcome.ok) return yield* reverted(1, outcome)
         const logs = call.logs ?? []
         return {
           level: 1,
@@ -181,13 +177,7 @@ export const simulate = (chainId: number, safe: SafeSnapshot, tx: SafeTx, safeTx
       else support.set(key, 'unsupported')
     }
     const outcome = yield* level2(client, endpoint, safe, tx, version)
-    if (!outcome.ok)
-      return yield* new SimulationReverted({
-        level: 2,
-        block: safe.block,
-        reason: outcome.reason,
-        gasUsed: outcome.gasUsed,
-      })
+    if (!outcome.ok) return yield* reverted(2, outcome)
     return {
       level: 2,
       block: safe.block,
@@ -213,16 +203,14 @@ export const simulateQueue = (
 ) =>
   Effect.gen(function* () {
     const outcomes = new Map<Hex, QueueSimOutcome>()
-    if (safe.nonce === undefined) return outcomes
-    const path = queuePath(items, safe.nonce)
     const owner = safe.owners?.[0]
-    const req = owner
-      ? queueSimulationRequest(
-          safe.address,
-          path.map((p) => p.tx),
-          owner,
-        )
-      : undefined
+    if (safe.nonce === undefined || !owner) return outcomes
+    const path = queuePath(items, safe.nonce)
+    const req = queueSimulationRequest(
+      safe.address,
+      path.map((p) => p.tx),
+      owner,
+    )
     if (!req) return outcomes
     const rpc = yield* Rpc
     const chain = yield* rpc.chain(chainId)

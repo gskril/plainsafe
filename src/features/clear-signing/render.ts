@@ -85,12 +85,24 @@ export async function renderClearSigning(
     cache: deps.cache,
     onUse: (s) => used.set(s.kind === 'user' ? `user:${s.id}` : s.path, s),
   })
-  // Plain token calls render from the library's template when no registry file was used.
-  const sources = (innerResolved: boolean): RenderSource[] => {
+  const result = (
+    via: ClearSigning['via'],
+    display: DisplayModel,
+    summary: string | undefined,
+    innerResolved: boolean,
+  ): ClearSigning => {
+    // Plain token calls render from the library's template when no registry file was used.
     const list: RenderSource[] = [...used.values()]
     const onlySafe = list.every((s) => s.kind === 'bundled' && s.path.startsWith('registry/safe/'))
     const trusted = deps.trustedTokens[ctx.chainId]?.[tx.to.toLowerCase()]
-    return innerResolved && onlySafe && trusted ? [...list, { kind: 'token-template' }] : list
+    return {
+      level: 2,
+      via,
+      display,
+      ...(summary ? { summary } : {}),
+      sources: innerResolved && onlySafe && trusted ? [...list, { kind: 'token-template' }] : list,
+      registryCommit,
+    }
   }
   const opts = {
     descriptorResolverOptions: {
@@ -123,28 +135,12 @@ export async function renderClearSigning(
   )
   if (resolved(typed)) {
     const summary = innerSummary(typed)
-    return {
-      level: 2,
-      via: 'safe-tx',
-      display: typed,
-      ...(summary ? { summary } : {}),
-      sources: sources(summary !== undefined),
-      registryCommit,
-    }
+    return result('safe-tx', typed, summary, summary !== undefined)
   }
   if (tx.data === '0x') return undefined
   const call = await format(
     { chainId: ctx.chainId, to: tx.to, data: tx.data, value: tx.value },
     opts,
   )
-  if (!resolved(call)) return undefined
-  const summary = sentence(call)
-  return {
-    level: 2,
-    via: 'call',
-    display: call,
-    ...(summary ? { summary } : {}),
-    sources: sources(true),
-    registryCommit,
-  }
+  return resolved(call) ? result('call', call, sentence(call), true) : undefined
 }

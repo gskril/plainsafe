@@ -15,7 +15,6 @@ export function AddressField(props: {
   chainId: number
   value: string
   onChange: (v: string) => void
-  problem?: string | undefined
 }) {
   const id = useId()
   const labelOf = useLabelOf()
@@ -34,7 +33,7 @@ export function AddressField(props: {
         spellCheck={false}
         autoComplete="off"
         className="font-mono text-sm"
-        aria-invalid={invalid || !!props.problem || !!resolved.error}
+        aria-invalid={invalid || !!resolved.error}
       />
       {invalid && (
         <p className="text-sm text-destructive">
@@ -50,7 +49,6 @@ export function AddressField(props: {
           {resolved.name} → <span className="font-mono font-semibold break-all">{address}</span>
         </p>
       )}
-      {props.problem && <p className="text-sm text-destructive">{props.problem}</p>}
       {known && <p className="text-sm text-muted-foreground">In your address book as “{known}”.</p>}
     </div>
   )

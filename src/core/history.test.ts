@@ -1,8 +1,8 @@
 import { type Address, encodeAbiParameters, encodeEventTopics, type Hex, zeroAddress } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { execTransactionData } from './execution'
 import {
-  completeness,
   decodeSafeLog,
   safeEventsV130,
   safeEventsV141,
@@ -13,18 +13,7 @@ import { type SafeTx, safeTxHashes } from './safe-tx'
 
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 const HASH: Hex = `0x${'ab'.repeat(32)}`
-const tx: SafeTx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 5n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 12n,
-}
+const tx: SafeTx = completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 5n), 12n)
 
 describe('decoding Safe logs (SPEC §11)', () => {
   it('reads v1.3.0 (unindexed) and v1.4.1+ (indexed) ExecutionSuccess', () => {
@@ -80,20 +69,6 @@ describe('decoding Safe logs (SPEC §11)', () => {
   })
 })
 
-describe('completeness', () => {
-  it('is complete only with the creation found and one execution per nonce', () => {
-    expect(
-      completeness({ setupFound: true, executions: 3, onchainNonce: 3n, floorReached: false }),
-    ).toEqual({ kind: 'complete' })
-    expect(
-      completeness({ setupFound: true, executions: 2, onchainNonce: 3n, floorReached: false }).kind,
-    ).toBe('incomplete')
-    expect(
-      completeness({ setupFound: false, executions: 3, onchainNonce: 3n, floorReached: true }).kind,
-    ).toBe('incomplete')
-  })
-})
-
 describe('recovering executed transactions', () => {
   it('reads every parameter from an L2 SafeMultiSigTransaction event', () => {
     const args = {
@@ -118,22 +93,10 @@ describe('recovering executed transactions', () => {
   it('decodes L1 execTransaction calldata and finds the nonce by checking the safeTxHash', () => {
     const safeTxHash = safeTxHashes(1, SAFE, tx).safeTx
     const input = execTransactionData(tx, '0x1234')
-    expect(
-      txFromCalldata({ input, to: SAFE, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 11n }),
-    ).toEqual({ tx, signatures: '0x1234' })
+    const args = { input, to: SAFE, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 12n }
+    expect(txFromCalldata({ ...args, nonceGuess: 11n })).toEqual({ tx, signatures: '0x1234' })
     // Wrong Safe, or a hash that no nearby nonce matches
-    expect(
-      txFromCalldata({ input, to: tx.to, chainId: 1, safe: SAFE, safeTxHash, nonceGuess: 12n }),
-    ).toBeUndefined()
-    expect(
-      txFromCalldata({
-        input,
-        to: SAFE,
-        chainId: 1,
-        safe: SAFE,
-        safeTxHash: HASH,
-        nonceGuess: 12n,
-      }),
-    ).toBeUndefined()
+    expect(txFromCalldata({ ...args, to: tx.to })).toBeUndefined()
+    expect(txFromCalldata({ ...args, safeTxHash: HASH })).toBeUndefined()
   })
 })

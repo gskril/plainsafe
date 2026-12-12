@@ -1,9 +1,9 @@
 // #/safe/:chainId/:address/queue and /history (SPEC §3.9): local packages, plus what the Safe
 // Transaction Service has (§3.15), grouped by nonce and tagged with where each came from.
-import { ExternalLink, Trash2 } from 'lucide-react'
+import { Trash2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { Link, useLocation } from 'wouter'
-import { explorerUrl } from '@/chains'
+import { ExplorerLink } from '@/components/explorer-link'
 import { NotFound } from '@/components/layout/not-found'
 import { Button } from '@/components/ui/button'
 import type { VerifiedPackage } from '@/core/package'
@@ -205,8 +205,15 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
         {shown?.map(({ item, state, validSignatures }) => {
           const { p } = item
           const tx = p.verified.tx
-          const execLink =
-            p.execution && chain ? explorerUrl(chain, 'tx', p.execution.txHash) : undefined
+          const summary = (
+            <RowSummary
+              chainId={chainId}
+              safe={safe}
+              snapshot={snapshot.data}
+              tx={tx}
+              safeTxHash={item.safeTxHash}
+            />
+          )
           return (
             <li
               key={item.safeTxHash}
@@ -223,13 +230,7 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
                     href={`${base}/tx/${item.safeTxHash}`}
                     className="leading-6 hover:underline"
                   >
-                    <RowSummary
-                      chainId={chainId}
-                      safe={safe}
-                      snapshot={snapshot.data}
-                      tx={tx}
-                      safeTxHash={item.safeTxHash}
-                    />
+                    {summary}
                   </Link>
                 ) : (
                   // Only on the service: there's nothing stored to link to yet, so this saves it
@@ -245,13 +246,7 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
                         .then(() => navigate(`${base}/tx/${item.safeTxHash}`))
                     }
                   >
-                    <RowSummary
-                      chainId={chainId}
-                      safe={safe}
-                      snapshot={snapshot.data}
-                      tx={tx}
-                      safeTxHash={item.safeTxHash}
-                    />
+                    {summary}
                   </button>
                 )}
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -264,15 +259,8 @@ function Queue({ chainId, safe, history }: { chainId: number; safe: Address; his
                     </span>
                   )}
                   <SimBadge outcome={queueSim.data?.get(item.safeTxHash)} />
-                  {execLink && (
-                    <a
-                      href={execLink}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 underline"
-                    >
-                      transaction <ExternalLink className="size-3" />
-                    </a>
+                  {p.execution && (
+                    <ExplorerLink chainId={chainId} hash={p.execution.txHash} label="transaction" />
                   )}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">

@@ -38,3 +38,6 @@ export function describeError(error: unknown): string {
       return e?.message ?? String(error)
   }
 }
+
+/** The first line of describeError: wallet and RPC errors append their details below it. */
+export const errorLine = (error: unknown) => describeError(error).split('\n')[0] ?? ''

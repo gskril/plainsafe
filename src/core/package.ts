@@ -36,7 +36,6 @@ export function makePackage(args: {
   createdAt?: string
 }): SafeTxPackage {
   const { tx } = args
-  const hashes = safeTxHashes(args.chainId, args.safe, tx)
   return {
     type: 'plainsafe/safe-tx',
     version: 1,
@@ -55,7 +54,7 @@ export function makePackage(args: {
       refundReceiver: getAddress(tx.refundReceiver),
       nonce: tx.nonce.toString(),
     },
-    hashes: { domain: hashes.domain, message: hashes.message, safeTx: hashes.safeTx },
+    hashes: safeTxHashes(args.chainId, args.safe, tx),
     signatures: sortSignatures(args.signatures ?? []),
     ...(args.note ? { note: args.note } : {}),
     createdAt: args.createdAt ?? new Date().toISOString(),

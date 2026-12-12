@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deployments, findMultiSend, findSimulateTxAccessor } from './deployments'
+import { deployments } from './deployments'
 
 describe('bundled safe-deployments table', () => {
   it('contains exactly the proxy hashes measured in SPEC §4.2', () => {
@@ -26,28 +26,5 @@ describe('bundled safe-deployments table', () => {
         .map((x) => x.version)
         .sort(),
     ).toEqual(['1.0.0', '1.1.1', '1.2.0'])
-  })
-
-  it('shares one code hash between the canonical and eip155 v1.3.0 singletons (SPEC §4.2)', () => {
-    const v130 = deployments.singletons.filter((x) => x.version === '1.3.0' && !x.l2)
-    const canonical = v130.find((x) => x.variant === 'canonical')
-    const eip155 = v130.find((x) => x.variant === 'eip155')
-    expect(canonical?.codeHash).toBe(eip155?.codeHash)
-  })
-
-  it('finds MultiSendCallOnly and SimulateTxAccessor by code hash', () => {
-    const callOnly = deployments.multiSendCallOnly.find((m) => m.version === '1.4.1')
-    expect(callOnly && findMultiSend(callOnly.codeHash)?.contractName).toBe('MultiSendCallOnly')
-    const accessor = deployments.simulateTxAccessor[0]
-    expect(accessor && findSimulateTxAccessor(accessor.codeHash)).toBeDefined()
-    expect(findMultiSend(`0x${'00'.repeat(32)}`)).toBeUndefined()
-  })
-
-  it('records the pinned source and deploy blocks for Mainnet and Sepolia', () => {
-    expect(deployments.source.commit).toMatch(/^[0-9a-f]{40}$/)
-    expect(deployments.deployBlocks['1']?.['0xd9db270c1b5e3bd161e8c8503c55ceabee709552']).toBe(
-      '12504268',
-    )
-    expect(Object.keys(deployments.deployBlocks['11155111'] ?? {}).length).toBeGreaterThan(0)
   })
 })

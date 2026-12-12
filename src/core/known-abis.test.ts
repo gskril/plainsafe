@@ -1,9 +1,9 @@
 import { toFunctionSelector, toFunctionSignature } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, contractCall } from './builders'
 import { decodeCalldata } from './decode'
 import { describeCall } from './describe'
 import { ensAbi, knownAbis } from './known-abis'
-import type { SafeTx } from './safe-tx'
 
 const std = knownAbis.map((k) => ({ source: k.name, abi: k.abi }))
 const safe = '0xeE9eeaAB0Bb7D9B969D701f6f8212609EDeA252E'
@@ -62,18 +62,8 @@ describe('bundled ENS ABI', () => {
   })
 
   it('decodes ENS calls a Safe made on Mainnet', () => {
-    const tx = (to: `0x${string}`, data: `0x${string}`): SafeTx => ({
-      to,
-      value: 0n,
-      data,
-      operation: 0,
-      safeTxGas: 0n,
-      baseGas: 0n,
-      gasPrice: 0n,
-      gasToken: '0x0000000000000000000000000000000000000000',
-      refundReceiver: '0x0000000000000000000000000000000000000000',
-      nonce: 0n,
-    })
+    const tx = (to: `0x${string}`, data: `0x${string}`) =>
+      completeTx(contractCall(to, 0n, data), 0n)
     const eth = { symbol: 'ETH', decimals: 18 }
     const registry = '0x00000000000C2E074eC69A0dFb2997BA6C7d2e1e'
     // Nonce 39 of this Safe, tx 0x2d0e0f45…: a subname record on the registry

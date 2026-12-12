@@ -1,8 +1,20 @@
 # Plain Safe
 
-A static, local-first web UI for [Safe](https://safe.global) multisigs. It reads everything it needs from the chain through **one RPC endpoint you choose**, and signers pass signatures to each other as **plain JSON files or links**. It never needs the Safe Transaction Service, has no backend and no analytics, and by default makes **no network request other than the RPC**. Co-signers on Safe{Wallet}? Turn on the opt-in Safe Transaction Service bridge to pull their transactions and signatures into your queue, post yours, and open Safe{Wallet} links; everything it returns is verified like a shared link.
+A static, local-first web UI for [Safe](https://safe.global) multisigs.
 
-Built at ETHGlobal Tokyo 2026 (Classic "From Scratch" track). The full product spec is [`SPEC.md`](SPEC.md); planning artifacts are in [`docs/planning/`](docs/planning/).
+- **One RPC you choose.** By default the app makes no other network request.
+- **No backend, no analytics.** Signers pass signatures to each other as links, codes or JSON files.
+- **Verify, don't trust.** Safes are checked by code hash, hashes are always recomputed, and every signature is recovered.
+- **Works without Safe's infrastructure.** An opt-in bridge to the Safe Transaction Service is there for co-signers on Safe{Wallet}.
+
+## What it does
+
+- Add a Safe on any chain, or create a new one
+- Build transactions: sends, contract calls, owner changes, batches, Uniswap swaps
+- Review with decoded calldata, safety warnings, simulation and all three hashes
+- Sign, share with co-signers, and execute
+- Queue and onchain history per Safe
+- Verify a transaction's hashes with no wallet and no RPC
 
 ## Run it locally
 
@@ -13,75 +25,35 @@ bun run build          # static build in dist/
 bunx serve dist        # serve the build
 ```
 
-Other commands: `bun run test` (unit tests), `bun run test:integration` (Mainnet checks, needs `MAINNET_RPC_URL`), `bun run lint`, `bun run typecheck`.
+## Develop
+
+```sh
+bun run test               # unit tests
+bun run test:integration   # Mainnet checks, needs MAINNET_RPC_URL
+bun run lint
+bun run typecheck
+```
+
+- [`SPEC.md`](SPEC.md): what the app does and the rules it must not break
+- [`RELEASE.md`](RELEASE.md): how releases are built and published to IPFS
 
 ## The network promise
 
 Plain Safe talks to one RPC you choose. Nothing else, unless you turn it on.
 
-- `netguard` (`src/netguard/`) wraps `fetch`, `WebSocket`, `XMLHttpRequest`, `EventSource` and `navigator.sendBeacon` before any other module loads. Requests to hosts outside the allowlist (your RPCs, plus any capability you turn on) are blocked.
-- Every attempt, allowed or blocked, appears in the in-app **network log**, with its host, path and JSON-RPC methods.
-- Production builds also ship a Content Security Policy as defence in depth.
-- Opt-in capabilities (Settings → Network access) each name the one host they contact: clear-signing descriptors, Sourcify, the signature database, the Safe Transaction Service (`api.safe.global`) and ENS CCIP-read.
+- `netguard` (`src/netguard/`) wraps every way the page can make a request, before any other code loads. Hosts outside the allowlist are blocked.
+- The allowlist is your RPCs plus any capability you turn on in Settings → Network access. Each capability names the host it contacts.
+- Every attempt, allowed or blocked, shows in the in-app network log.
 - The app refuses to run on path-based IPFS gateways (`/ipfs/<cid>`), where other sites share its origin and storage.
 
-To confirm it yourself: open the network log in the app, or your browser's devtools Network tab.
-
-## Uniswap integration
-
-Plain Safe builds Uniswap v3 and v4 swaps for a Safe without a hosted quote or routing service. The relevant implementation is easy to inspect:
-
-- [Deployment addresses and route candidates](src/core/uniswap.ts#L45-L112)
-- [QuoterV2 and V4Quoter calls](src/core/uniswap.ts#L164-L189)
-- [Universal Router 2.2.0 transaction encoding](src/core/uniswap.ts#L263-L324)
-- [Router command decoding for signer review](src/core/uniswap.ts#L510-L527)
-- [v3 TWAP checks](src/features/swap/program.ts#L71-L98)
-- [Fresh quote on the review screen](src/features/swap/swap-panel.tsx#L36-L77)
-
-The [Uniswap developer feedback](FEEDBACK.md) describes what worked, the integration friction, and suggestions for wallet builders.
-
-## AI usage
-
-ETHGlobal requires disclosure of AI tools. This project is built with **Claude Code** (Anthropic), working from `SPEC.md`:
-
-- **Planning:** the spec was written with Claude in a planning session before the event; the transcript is in [`docs/planning/transcript.md`](docs/planning/transcript.md), and the scripts that checked the spec's Safe assumptions against Mainnet are in [`docs/planning/verification/`](docs/planning/verification/).
-- **Code:** Claude Code writes the implementation step by step in the order of SPEC §16, with the human author reviewing and steering. That covers:
-  - project scaffold and configuration (Vite, TypeScript, Biome, Tailwind, shadcn/ui components generated by the shadcn CLI)
-  - `CLAUDE.md` and the screen/route map in SPEC §9.4
-  - `src/netguard/` and its tests
-  - the path-gateway check (`src/gateway.ts`) and its tests
-  - the settings schema, the IndexedDB `Storage` service and its tests
-  - the setup screen (remove the default chains or add a custom one), RPC Test (chain ID and `eth_simulateV1` probe), the router shell with the setup gate, the network log drawer and the wallet connect menu
-  - `src/core/` Safe hashing, signature encoding and storage layout, with tests against published safe-tx-hashes-util vectors
-  - `test/integration/safe-mainnet.test.ts`, ported from the planning verification script
-  - `scripts/gen-safe-deployments.ts` and the code-hash authenticity check
-  - the Rpc service, pinned-block Safe loading, Add a Safe (including other chains), the Safe overview and My Safes
-  - the transaction builder (native and ERC-20 sends, contract calls through whatsabi, owners and threshold)
-  - the review screen: safety rules, ABI decoding, whatsabi checks and the three hashes
-  - the package format and codec, signing, sharing (link, code, file) and import with verification and merge
-  - execution: gas estimation, sending, receipts and plain-language Safe errors
-  - an audit of the app's implicit state machines (execution, Safe creation, the history scan across tabs), making each explicit and closing the states they missed
-  - token lists, My tokens, balances and onchain display prices
-  - ENS names in addresses, inputs and the connected wallet, with CCIP-read behind its toggle
-  - the queue and local history
-  - clear signing: `scripts/gen-clear-signing.ts`, the pinned and hash-verified descriptor resolver, and its rendering on the review screen
-  - simulation: `eth_simulateV1` on the real `execTransaction` with state overrides, the `simulateAndRevert` fallback, and balance changes
-  - the Verify page
-  - Settings: RPCs, network access toggles with the Sourcify and signature-database lookups, the network log, address book, clear signing, ABI library, Back up and Restore, and About
-  - P1: MultiSend batches with per-call decoding and safety rules, Swap through Uniswap (onchain quotes across v3 and v4, the TWAP check, Universal Router 2.2.0 encoding checked against the router's source, our own command-by-command router decoder with swap safety rules, and the fresh-quote panel on review), `approveHash`, one-click cancel, queue simulation, onchain history (the backwards scanner, its Web Worker and the History view), the IPFS release tooling (`scripts/compute-cid.ts`, `RELEASE.md`, the release workflow), the ENS contenthash helper, and creating a Safe (the newest version on the chain, v1.5.0 or else v1.4.1; `Safe` on Mainnet and Sepolia, `SafeL2` elsewhere; the address predicted in advance and every contract checked by code hash), the bundled ENS ABIs, queue and history rows summarized with the review screen's decoding, the onchain history as a daily feed whose rows open to show the calls, owner changes, signers and hashes (the design picked from options Claude mocked up), plain-language summaries for batches and ENS calls, and the calls inside a multicall decoded, and the opt-in Safe Transaction Service bridge for co-signers on Safe{Wallet} (pulling their pending transactions, posting signatures, opening Safe{Wallet} links; researched and proposed by Claude, SPEC §3.15)
-  - a cleanup pass after the event: parallel Claude Code reviewers, one per area, removed dead code and duplication, moved the remaining chain and storage reads into query hooks, and fixed the bugs they turned up; the author asked for it and reviews it as one pull request
-  - load-time profiling (Playwright with CPU and network throttling against a caching local RPC relay) and the `index.html` preload of the app chunk that came out of it
-  - moving the onchain history scan onto [`reverse-evm-indexer`](https://github.com/gskril/reverse-evm-indexer) (the author's library, extracted from this app's first scanner): the worker using the library's storage, lock and follower mode, and the tests; the author asked for it
-- **Verification:** Claude Code also drives a headless Chromium (Playwright, outside the repo) against the dev server and the production build to confirm that nothing is requested before setup and that the network log lists only the configured RPCs. Signing flows are tested end to end on a local anvil fork of Sepolia with a Safe owned by freshly generated throwaway keys and a mock EIP-6963 wallet; no real keys are used. The simulation fallback is tested through a small local proxy that hides `eth_simulateV1` from the fork. Swaps are tested the same way on the fork, and `test/integration/swap-mainnet.test.ts` runs app-built swaps through a real Mainnet Safe with `eth_simulateV1` state overrides.
-- **Submission materials:** OpenAI Codex helped draft the ETHGlobal submission text, prepare the cover image and screenshots, and organize the Uniswap developer feedback. The project icon is the website's existing favicon.
-- **Not AI-generated:** the shadcn/ui components in `src/components/ui/` come from the shadcn registry via its CLI.
+To check it yourself, open the network log in the app or your browser's Network tab.
 
 ## Credits
 
-- [safe-deployments](https://github.com/safe-global/safe-deployments) for singleton code hashes (MIT)
-- [ERC-7730 clear-signing registry](https://github.com/ethereum/clear-signing-erc7730-registry) for Safe's descriptors, bundled at a pinned commit (CC0)
-- [@ethereum-sourcify/clear-signing](https://github.com/sourcifyeth/clear-signing) for ERC-7730 formatting (MIT)
-- [shadcn/ui](https://ui.shadcn.com) components (MIT)
+- [safe-deployments](https://github.com/safe-global/safe-deployments): singleton code hashes (MIT)
+- [ERC-7730 clear-signing registry](https://github.com/ethereum/clear-signing-erc7730-registry): Safe's descriptors, bundled at a pinned commit (CC0)
+- [@ethereum-sourcify/clear-signing](https://github.com/sourcifyeth/clear-signing): ERC-7730 formatting (MIT)
+- [shadcn/ui](https://ui.shadcn.com): UI components (MIT)
 
 ## License
 

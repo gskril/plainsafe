@@ -1,7 +1,7 @@
 // Requests to the Safe Transaction Service (SPEC §3.15, §8.2), sent through netguard with the
 // `safe-tx-service` tag and allowed only while the capability is on (or for one explicit "check
 // once"). Responses are decoded with Schema; nothing in them is trusted beyond that.
-import { Effect, Either, ParseResult, Schema } from 'effect'
+import { Effect, ParseResult, Schema } from 'effect'
 import type { Address, Hex } from 'viem'
 import { decodeServiceRecords, proposeBody, txServiceUrls } from '@/core/tx-service'
 import { BlockedByNetguard, TxServiceError } from '@/effect/errors'
@@ -10,7 +10,7 @@ import { NetguardBlockedError } from '@/netguard/guard'
 import type { PackageSignature, SafeTxPackage } from '@/schemas/package'
 import { ServiceSafe, ServiceTx, ServiceTxPage } from '@/schemas/tx-service'
 
-export const TX_SERVICE_TAG = 'safe-tx-service'
+const TX_SERVICE_TAG = 'safe-tx-service'
 
 const request = (url: string, init?: RequestInit) =>
   Effect.tryPromise({
@@ -40,16 +40,14 @@ const decode = <A, I>(schema: Schema.Schema<A, I>, res: Response) =>
       try: () => res.json() as Promise<unknown>,
       catch: () => new TxServiceError({ message: 'sent an answer that is not JSON' }),
     }),
-    (body) => {
-      const r = Schema.decodeUnknownEither(schema)(body)
-      return Either.isRight(r)
-        ? Effect.succeed(r.right)
-        : Effect.fail(
-            new TxServiceError({
-              message: `sent an answer in an unexpected shape: ${ParseResult.TreeFormatter.formatErrorSync(r.left).slice(0, 300)}`,
-            }),
-          )
-    },
+    (body) =>
+      Effect.mapError(
+        Schema.decodeUnknown(schema)(body),
+        (e) =>
+          new TxServiceError({
+            message: `sent an answer in an unexpected shape: ${ParseResult.TreeFormatter.formatErrorSync(e).slice(0, 300)}`,
+          }),
+      ),
   )
 
 const getJson = <A, I>(schema: Schema.Schema<A, I>, url: string, allow404 = false) =>

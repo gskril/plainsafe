@@ -5,7 +5,7 @@ import { execTransactionData, executionOutcome, withGasHeadroom } from '@/core/e
 import type { SafeTx } from '@/core/safe-tx'
 import { run } from '@/effect/run'
 import { setExecution } from '@/features/queue/store'
-import { describeError } from '@/lib/errors'
+import { errorLine } from '@/lib/errors'
 import { useKeyed } from '@/lib/keyed-store'
 import { keys } from '@/queries/keys'
 import { useAccountOn } from '@/wallet/use-account-on'
@@ -47,7 +47,7 @@ export function useExecute(chainId: number, safe: Address, safeTxHash: Hex) {
                 at: new Date().toISOString(),
               }),
             ),
-          describeError: (e) => describeError(e).split('\n')[0] ?? '',
+          describeError: errorLine,
         },
         { resend: args.resend ?? false },
       ),

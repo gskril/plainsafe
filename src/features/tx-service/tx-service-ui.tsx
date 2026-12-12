@@ -1,6 +1,5 @@
 // Safe Transaction Service in the UI (SPEC §3.15): a status line on the queue, and posting from the
 // review screen. Off by default; each place says which host it would contact before it does.
-
 import { RefreshCw, Upload } from 'lucide-react'
 import { useConnection } from 'wagmi'
 import { Button } from '@/components/ui/button'
@@ -8,6 +7,7 @@ import { classifySigners, type VerifiedPackage } from '@/core/package'
 import { hasTxService } from '@/core/tx-service'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { describeError } from '@/lib/errors'
+import { plural } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useSafe } from '@/queries/safes'
 import { useLoadedSettings, useSaveSettings } from '@/queries/settings'
@@ -22,8 +22,6 @@ import type { PullResult } from './program'
 
 const HOST = <span className="font-mono">api.safe.global</span>
 export const SAFE_WALLET = 'Safe{Wallet}'
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /** What a pull left out of the queue, and why (SPEC §3.15). */
 function pullNotes(r: PullResult): string[] {

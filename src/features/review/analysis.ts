@@ -25,7 +25,7 @@ import { useLoadedSettings } from '@/queries/settings'
 interface Analysis {
   readonly decoded?: Decoded
   /** Level 4, display only: never used for banners. */
-  readonly guess?: Guess
+  readonly guess?: Guess | undefined
   readonly banners?: readonly Banner[]
   /** Still reading chain facts; banners are incomplete until this is false. */
   readonly pending: boolean
@@ -213,7 +213,7 @@ export function useTxAnalysis(chainId: number, safeAddress: Address, tx: SafeTx)
     inspection,
     innerFailures: call.innerFailures,
     retryInspection: call.retryInspection,
-    analysis: guess ? { ...analysis, guess } : analysis,
+    analysis: { ...analysis, guess },
     remoteErrors: call.remoteErrors,
   }
 }

@@ -165,21 +165,7 @@ describe('netguard', () => {
     expect(log.getSnapshot().map((e) => e.path)).toEqual(['/2', '/3', '/4'])
   })
 
-  it('forwards entries for workers', async () => {
-    const forwarded: string[] = []
-    const scope: GuardScope = {
-      fetch: async () => new Response(),
-      location: { href: `${APP}/worker.js`, origin: APP },
-    }
-    installNetguard(scope, {
-      source: 'history-worker',
-      onEntry: (e) => forwarded.push(`${e.source}:${e.outcome}`),
-    })
-    await expect(scope.fetch(RPC)).rejects.toThrow()
-    expect(forwarded).toEqual(['history-worker:blocked'])
-  })
-
-  it('forwards later updates for workers, by the worker-side id', async () => {
+  it('forwards entries and their later updates for workers, by the worker-side id', async () => {
     const seen: string[] = []
     const scope: GuardScope = {
       fetch: async () => new Response('', { status: 503 }),
@@ -187,12 +173,17 @@ describe('netguard', () => {
     }
     const guard = installNetguard(scope, {
       source: 'history-worker',
-      onEntry: (e, id) => seen.push(`add ${id} ${e.outcome}`),
+      onEntry: (e, id) => seen.push(`add ${id} ${e.source} ${e.outcome}`),
       onUpdate: (id, patch) => seen.push(`update ${id} ${patch.outcome} ${patch.status}`),
     })
-    guard.setPolicy({ origins: [new URL(RPC).origin], ccipRead: false })
+    await expect(scope.fetch(RPC)).rejects.toThrow()
+    guard.setPolicy({ origins: [RPC], ccipRead: false })
     await scope.fetch(RPC)
-    expect(seen).toEqual(['add 1 allowed', 'update 1 failed 503'])
+    expect(seen).toEqual([
+      'add 1 history-worker blocked',
+      'add 2 history-worker allowed',
+      'update 2 failed 503',
+    ])
   })
 })
 

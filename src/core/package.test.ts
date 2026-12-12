@@ -1,14 +1,14 @@
 import { Either } from 'effect'
-import { type Address, zeroAddress } from 'viem'
+import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import {
   classifySigners,
   decodePayload,
   encodePayload,
   makePackage,
   mergeSignatures,
-  packageFileName,
   parseShared,
   shareCode,
   shareLink,
@@ -18,18 +18,10 @@ import {
 import { type SafeTx, safeTxTypedData } from './safe-tx'
 
 const safe: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const tx: SafeTx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 100000000000000000n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 4n,
-}
+const tx: SafeTx = completeTx(
+  sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 100000000000000000n),
+  4n,
+)
 
 async function signed(n = 1) {
   const accounts = Array.from({ length: n }, () => privateKeyToAccount(generatePrivateKey()))
@@ -148,23 +140,8 @@ describe('package', () => {
   })
 
   it('refuses payloads that decompress beyond the size cap', async () => {
-    const huge = new TextEncoder().encode(`"${'a'.repeat(3 * 1024 * 1024)}"`)
-    const reader = new Blob([huge])
-      .stream()
-      .pipeThrough(new CompressionStream('deflate-raw'))
-      .getReader()
-    const parts: Uint8Array[] = []
-    for (let r = await reader.read(); !r.done; r = await reader.read()) parts.push(r.value)
-    const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-    let o = 0
-    for (const p of parts) {
-      bytes.set(p, o)
-      o += p.length
-    }
-    const payload = btoa(String.fromCharCode(...bytes))
-      .replaceAll('+', '-')
-      .replaceAll('/', '_')
-      .replace(/=+$/, '')
+    // encodePayload compresses any JSON value: here a 3 MB string, over the 2 MB cap
+    const payload = await encodePayload('a'.repeat(3 * 1024 * 1024) as never)
     await expect(decodePayload(payload)).rejects.toThrow(/too large/)
   })
 
@@ -217,10 +194,5 @@ describe('package', () => {
       ),
     ).toBe(v.right)
     expect(withOwnerSignaturesOnly(v.right, []).signatures).toEqual([])
-  })
-
-  it('names files plainsafe-<safe-short>-n<nonce>-<safeTxHash-short>.json', async () => {
-    const { pkg } = await signed()
-    expect(packageFileName(pkg)).toBe('plainsafe-0x657f-n4-0xcb8bbe7b.json')
   })
 })

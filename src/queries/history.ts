@@ -1,4 +1,4 @@
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { Address, Hex } from 'viem'
 import { txFromCalldata } from '@/core/history'
@@ -24,15 +24,12 @@ import { type HistoryEvent, type HistorySafe, historyKey } from '@/schemas/histo
 import type { Settings } from '@/schemas/settings'
 import { keys } from './keys'
 
-function useHistoryState(chainId: number, safe: Address) {
-  const all = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot)
-  return all.get(historyKey(chainId, safe))
-}
-
 /** `state.progress`, once a worker has run, is newer than `stored`. */
 export function useStoredHistory(chainId: number, safe: Address) {
   const queryClient = useQueryClient()
-  const state = useHistoryState(chainId, safe)
+  const state = useSyncExternalStore(historyStore.subscribe, historyStore.getSnapshot).get(
+    historyKey(chainId, safe),
+  )
   const record = useQuery({
     queryKey: keys.history(chainId, safe, 'record'),
     queryFn: () => run(getHistorySafe(chainId, safe)).then((c) => c ?? null),
@@ -48,13 +45,10 @@ export function useStoredHistory(chainId: number, safe: Address) {
   const changedElsewhere = state?.changedElsewhere
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-read when the scan's state changes, or another tab resets or turns off this history
   useEffect(() => {
-    void invalidateHistory(queryClient, chainId, safe)
+    void queryClient.invalidateQueries({ queryKey: keys.history(chainId, safe) })
   }, [status, running, changedElsewhere, queryClient, chainId, safe])
   return { record, stored, state }
 }
-
-const invalidateHistory = (queryClient: QueryClient, chainId: number, safe: Address) =>
-  queryClient.invalidateQueries({ queryKey: keys.history(chainId, safe) })
 
 export const historySafesQuery = {
   queryKey: keys.historySafes(),

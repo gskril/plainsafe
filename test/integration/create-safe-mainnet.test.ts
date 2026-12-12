@@ -1,7 +1,8 @@
-// SPEC §3.14: creating a Safe on Mainnet exactly as the app sends it, through eth_simulateV1. The
-// factory must create the predicted address, and the new Safe must have the owners, threshold and
-// singleton asked for, for each version the app can create, with proxy and singleton code that pass the authenticity check. Runs only
-// when MAINNET_RPC_URL is set. Owners are fresh local accounts; nothing is signed.
+// SPEC §3.14: creating a Safe on Mainnet exactly as the app sends it, through eth_simulateV1. For
+// each version the app can create, the factory must create the predicted address, and the new Safe
+// must have the owners, threshold and singleton asked for, with proxy and singleton code that pass
+// the authenticity check. Runs only when MAINNET_RPC_URL is set. Owners are fresh local accounts;
+// nothing is signed.
 import {
   type Address,
   createPublicClient,

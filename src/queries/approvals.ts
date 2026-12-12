@@ -11,7 +11,7 @@ import { run } from '@/effect/run'
 import { approveHashAbi, readApprovals, readApprovalsMany } from '@/features/execute/approvals'
 import { waitForReceipt } from '@/features/execute/program'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
-import { describeError } from '@/lib/errors'
+import { errorLine } from '@/lib/errors'
 import { useAccountOn } from '@/wallet/use-account-on'
 import { keys } from './keys'
 
@@ -89,7 +89,7 @@ export function useApproveHash(chainId: number, safe: Address, safeTxHash: Hex) 
       })
       const receipt = await run(waitForReceipt(chainId, hash)).catch((e: unknown) => {
         throw new Error(
-          `The approval was sent as ${hash}, but its receipt couldn't be read (${describeError(e).split('\n')[0]}). Refresh to see whether it's counted before approving again.`,
+          `The approval was sent as ${hash}, but its receipt couldn't be read (${errorLine(e)}). Refresh to see whether it's counted before approving again.`,
         )
       })
       if (receipt.status === 'reverted')

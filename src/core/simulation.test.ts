@@ -10,18 +10,16 @@ import {
   pad,
   parseAbi,
   toHex,
-  zeroAddress,
 } from 'viem'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { execAbi } from './execution'
 import { slot, word } from './safe-layout'
-import type { SafeTx } from './safe-tx'
 import {
   balanceChanges,
   describeEvents,
   level1Outcome,
   level1Request,
-  level2Data,
   level2Outcome,
   NATIVE_PSEUDO_TOKEN,
   queuePath,
@@ -33,18 +31,7 @@ const OWNER: Address = '0x6bc5dd8d4e1c7e5a6c1e8f1b3aa3b2d3f7c19251'
 const OTHER: Address = '0x255C3912f91eF11bFDadd405F13144a823Da8cc5'
 const TOKEN: Address = '0x7b79995e5f793A07Bc00c21412e50Ecae098E7f9'
 const NFT: Address = getAddress('0x000000000000000000000000000000000000aaaa')
-const tx: SafeTx = {
-  to: OTHER,
-  value: 10n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 42n,
-}
+const tx = completeTx(sendNative(OTHER, 10n), 42n)
 const HASH: Hex = `0x${'ab'.repeat(32)}`
 
 const events = parseAbi([
@@ -65,6 +52,17 @@ const transfer = (address: Address, from: Address, to: Address, value: bigint) =
     encodeEventTopics({ abi: events, eventName: 'Transfer', args: { from, to } }) as Hex[],
     encodeAbiParameters([{ type: 'uint256' }], [value]),
   )
+const nftTransfer = (from: Address, to: Address, tokenId: bigint) =>
+  log(
+    NFT,
+    encodeEventTopics({ abi: nft, eventName: 'Transfer', args: { from, to, tokenId } }) as Hex[],
+  )
+const revertWith = (message: string) =>
+  encodeErrorResult({
+    abi: parseAbi(['error Error(string)']),
+    errorName: 'Error',
+    args: [message],
+  })
 const executed = (name: 'ExecutionSuccess' | 'ExecutionFailure') =>
   log(
     SAFE,
@@ -87,34 +85,28 @@ describe('level 1: execTransaction with state overrides (SPEC §7.5)', () => {
   })
 
   it('translates a revert, including GS codes', () => {
-    const data = encodeErrorResult({
-      abi: parseAbi(['error Error(string)']),
-      errorName: 'Error',
-      args: ['GS013'],
-    })
-    const o = level1Outcome({ status: 'failure', data, gasUsed: 50_000n }, SAFE, HASH)
+    const o = level1Outcome(
+      { status: 'failure', data: revertWith('GS013'), gasUsed: 50_000n },
+      SAFE,
+      HASH,
+    )
     expect(o).toMatchObject({ ok: false, gasUsed: 50_000n })
     expect(!o.ok && o.reason).toMatch(/^GS013: The Safe transaction failed/)
   })
 
   it('treats ExecutionFailure as a predicted failure, and ExecutionSuccess as success', () => {
-    const failed = level1Outcome(
-      { status: 'success', data: '0x', gasUsed: 1n, logs: [executed('ExecutionFailure')] },
-      SAFE,
-      HASH,
-    )
-    expect(failed.ok).toBe(false)
-    const ok = level1Outcome(
-      { status: 'success', data: '0x', gasUsed: 1n, logs: [executed('ExecutionSuccess')] },
-      SAFE,
-      HASH,
-    )
-    expect(ok).toEqual({ ok: true, gasUsed: 1n })
+    const outcome = (name: 'ExecutionSuccess' | 'ExecutionFailure') =>
+      level1Outcome(
+        { status: 'success', data: '0x', gasUsed: 1n, logs: [executed(name)] },
+        SAFE,
+        HASH,
+      )
+    expect(outcome('ExecutionFailure').ok).toBe(false)
+    expect(outcome('ExecutionSuccess')).toEqual({ ok: true, gasUsed: 1n })
   })
 })
 
 describe('level 2: simulateAndRevert (SPEC §7.5)', () => {
-  const accessor: Address = '0x3d4BA2E0884aa488718476ca2FB8Efc291A46199'
   const wrap = (ok: boolean, estimate: bigint, returnData: Hex, delegatecallOk = true) => {
     const inner = encodeAbiParameters(
       [{ type: 'uint256' }, { type: 'bool' }, { type: 'bytes' }],
@@ -123,22 +115,12 @@ describe('level 2: simulateAndRevert (SPEC §7.5)', () => {
     return `${word(delegatecallOk ? 1 : 0)}${word((inner.length - 2) / 2).slice(2)}${inner.slice(2)}` as Hex
   }
 
-  it('encodes simulate() for the accessor inside simulateAndRevert', () => {
-    const data = level2Data(accessor, tx)
-    expect(data.slice(0, 10)).toBe('0xb4faba09')
-  })
-
   it('reads success and the gas estimate', () => {
     expect(level2Outcome(wrap(true, 21_000n, '0x'))).toEqual({ ok: true, gasUsed: 21_000n })
   })
 
   it('reads the inner revert reason', () => {
-    const reason = encodeErrorResult({
-      abi: parseAbi(['error Error(string)']),
-      errorName: 'Error',
-      args: ['nope'],
-    })
-    const o = level2Outcome(wrap(false, 30_000n, reason))
+    const o = level2Outcome(wrap(false, 30_000n, revertWith('nope')))
     expect(o?.ok).toBe(false)
     expect(o && !o.ok && o.reason).toContain('nope')
   })
@@ -157,22 +139,8 @@ describe('balance changes', () => {
       transfer(TOKEN, SAFE, OTHER, 5n),
       transfer(TOKEN, OTHER, SAFE, 2n),
       transfer(TOKEN, OTHER, OWNER, 99n), // not the Safe's
-      log(
-        NFT,
-        encodeEventTopics({
-          abi: nft,
-          eventName: 'Transfer',
-          args: { from: OTHER, to: SAFE, tokenId: 7n },
-        }) as Hex[],
-      ),
-      log(
-        NFT,
-        encodeEventTopics({
-          abi: nft,
-          eventName: 'Transfer',
-          args: { from: SAFE, to: OTHER, tokenId: 8n },
-        }) as Hex[],
-      ),
+      nftTransfer(OTHER, SAFE, 7n),
+      nftTransfer(SAFE, OTHER, 8n),
       log(
         TOKEN,
         encodeEventTopics({

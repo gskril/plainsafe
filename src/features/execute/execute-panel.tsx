@@ -1,17 +1,15 @@
 // Execution (SPEC §3.8): anyone can execute once there are enough owner signatures.
-import { ExternalLink } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { useConnection } from 'wagmi'
-import { explorerUrl } from '@/chains'
+import { ExplorerLink } from '@/components/explorer-link'
 import { Button } from '@/components/ui/button'
 import { planExecution } from '@/core/execution'
 import type { SafeTx } from '@/core/safe-tx'
 import type { Banner } from '@/core/safety-rules'
 import { approvalBlocked, CONFIRM_WORD } from '@/features/review/sign-actions'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
-import { describeError } from '@/lib/errors'
+import { errorLine } from '@/lib/errors'
 import { shortAddress } from '@/lib/format'
-import { useChain } from '@/queries/settings'
 import type { PackageSignature } from '@/schemas/package'
 import { isExecuting } from './flow'
 import { useExecute } from './use-execute'
@@ -34,7 +32,6 @@ export function ExecutePanel(props: {
 }) {
   const { safe, tx } = props
   const connection = useConnection()
-  const chain = useChain(props.chainId)
   const execute = useExecute(props.chainId, safe.address, props.safeTxHash)
   const { state } = execute
   if (!safe.owners || safe.threshold === undefined || safe.nonce === undefined) return null
@@ -50,21 +47,8 @@ export function ExecutePanel(props: {
   // Only a new approval is gated: broadcasting enough existing signatures adds none.
   const blocked =
     plan.kind === 'ready' && plan.prevalidatedFor ? approvalBlocked(props.review) : undefined
-  const explorer = (hash: Hex) => {
-    const href = chain && explorerUrl(chain, 'tx', hash)
-    return (
-      href && (
-        <a
-          href={href}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-1 underline"
-        >
-          explorer <ExternalLink className="size-3" />
-        </a>
-      )
-    )
-  }
+  const explorer = (hash: Hex) => <ExplorerLink chainId={props.chainId} hash={hash} />
+  const error = execute.error && errorLine(execute.error)
 
   // A transaction that's been sent comes first: what the Safe's nonce says can't hide it
   if (state.kind === 'done') {
@@ -95,17 +79,18 @@ export function ExecutePanel(props: {
     // stops it, say so rather than leave the button out silently
     const resendable = plan.kind === 'ready' && tx.nonce === safe.nonce
     const canResend = resendable && !!connection.address && !blocked
-    const resendHint = !resendable
-      ? undefined
-      : !connection.address
-        ? 'Connect a wallet to send it again if it was dropped.'
-        : blocked === 'unconfirmed'
-          ? 'unconfirmed'
-          : blocked === 'refused'
-            ? "Signing is refused for this transaction, so it can't be sent again with your approval."
-            : blocked === 'checking'
-              ? 'Checking the transaction before it can be sent again…'
-              : undefined
+    const resendHint = !resendable ? undefined : !connection.address ? (
+      'Connect a wallet to send it again if it was dropped.'
+    ) : blocked === 'unconfirmed' ? (
+      <>
+        If it was dropped, sending again also gives your approval. Type{' '}
+        <span className="font-mono font-semibold">{CONFIRM_WORD}</span> above to confirm first.
+      </>
+    ) : blocked === 'refused' ? (
+      "Signing is refused for this transaction, so it can't be sent again with your approval."
+    ) : blocked === 'checking' ? (
+      'Checking the transaction before it can be sent again…'
+    ) : undefined
     return (
       <div className="flex flex-col items-end gap-2 text-right" data-testid="execute-panel">
         <p className="max-w-md text-sm text-destructive break-all" data-testid="execute-error">
@@ -116,9 +101,9 @@ export function ExecutePanel(props: {
           {explorer(latest(state.txHashes))}
         </p>
         {/* A failed Send again leaves the earlier reason in place: show why this try failed */}
-        {execute.error && describeError(execute.error).split('\n')[0] !== state.reason && (
+        {execute.error && error !== state.reason && (
           <p className="max-w-md text-sm text-destructive" data-testid="execute-retry-error">
-            {describeError(execute.error).split('\n')[0]}
+            {error}
           </p>
         )}
         <Button
@@ -148,15 +133,7 @@ export function ExecutePanel(props: {
         )}
         {resendHint && (
           <p className="max-w-md text-xs text-muted-foreground" data-testid="execute-resend-hint">
-            {resendHint === 'unconfirmed' ? (
-              <>
-                If it was dropped, sending again also gives your approval. Type{' '}
-                <span className="font-mono font-semibold">{CONFIRM_WORD}</span> above to confirm
-                first.
-              </>
-            ) : (
-              resendHint
-            )}
+            {resendHint}
           </p>
         )}
       </div>
@@ -208,7 +185,7 @@ export function ExecutePanel(props: {
       )}
       {execute.error && (
         <p className="max-w-md text-right text-sm text-destructive" data-testid="execute-error">
-          {describeError(execute.error).split('\n')[0]}
+          {error}
         </p>
       )}
       <Button

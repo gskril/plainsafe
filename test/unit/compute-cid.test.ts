@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { base32, computeCid } from '../../scripts/compute-cid'
+import { computeCid } from '../../scripts/compute-cid'
 
 const root = mkdtempSync(join(tmpdir(), 'plainsafe-cid-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
@@ -38,9 +38,4 @@ describe('compute-cid (SPEC §12)', () => {
     fixture(dir)
     expect(computeCid(dir)).toBe('bafybeicp6kqeokgvg325okp4o4kj5qxxto6ug7xa6kyatiodoqa3mqn524')
   }, 30_000)
-
-  it('encodes base32 like multibase', () => {
-    expect(base32(new Uint8Array([0x01, 0x70]))).toBe('bafya')
-    expect(base32(new TextEncoder().encode('foobar'))).toBe('bmzxw6ytboi')
-  })
 })

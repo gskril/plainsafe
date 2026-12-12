@@ -1,7 +1,8 @@
 import { Effect, Layer } from 'effect'
-import { type Address, zeroAddress } from 'viem'
+import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from '@/core/builders'
 import { makePackage, verifyPackage } from '@/core/package'
 import { type SafeTx, safeTxTypedData } from '@/core/safe-tx'
 import { packageKey } from '@/schemas/stored-package'
@@ -10,18 +11,7 @@ import { listPackages, savePackage } from './store'
 
 const SAFE: Address = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
 const OTHER_SAFE: Address = '0x255C3912f91eF11bFDadd405F13144a823Da8cc5'
-const tx: SafeTx = {
-  to: OTHER_SAFE,
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: zeroAddress,
-  refundReceiver: zeroAddress,
-  nonce: 3n,
-}
+const tx: SafeTx = completeTx(sendNative(OTHER_SAFE, 1n), 3n)
 
 function setup() {
   const backend = memoryBackend()

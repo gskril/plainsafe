@@ -64,16 +64,15 @@ export function useResolvedAddress(chainId: number, text: string): ResolvedAddre
     staleTime: 5 * 60_000,
     retry: false,
   })
-  if (isAddress(t, { strict: true })) return { address: t as Address, pending: false } as const
-  if (!isName) return { pending: false } as const
+  if (isAddress(t, { strict: true })) return { address: t, pending: false }
+  if (!isName) return { pending: false }
   if (!available)
-    return { pending: false, error: 'ENS needs a Mainnet RPC (or Sepolia for Sepolia).' } as const
+    return { pending: false, error: 'ENS needs a Mainnet RPC (or Sepolia for Sepolia).' }
   // Never show the answer for an earlier spelling while the new one waits
-  if (typing) return { pending: true } as const
-  if (query.data)
-    return { address: query.data.address, name: query.data.name, pending: false } as const
+  if (typing) return { pending: true }
+  if (query.data) return { address: query.data.address, name: query.data.name, pending: false }
   return {
     pending: query.isFetching,
     ...(query.error ? { error: query.error.message } : {}),
-  } as const
+  }
 }

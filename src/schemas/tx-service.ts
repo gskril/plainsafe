@@ -2,14 +2,13 @@
 // untrusted: only the SafeTx fields and EOA signatures are used, the safeTxHash is recomputed,
 // and every signature is recovered. `dataDecoded` and the service's other opinions are ignored.
 import { Schema } from 'effect'
-import { Address, Hex, Uint256String } from './common'
+import { Address, Bytes32, Hex, Uint256String } from './common'
 
 /**
  * The service sends some uint256 fields as JSON numbers. Those are accepted only as safe
  * nonnegative integers: anything larger has already lost precision in JSON.parse.
  */
 const UintOrNumber = Schema.Union(Uint256String, Schema.NonNegativeInt)
-const Bytes32 = Hex.pipe(Schema.filter((h) => h.length === 66 || 'Expected 32 bytes'))
 
 export const ServiceConfirmation = Schema.Struct({
   owner: Address,

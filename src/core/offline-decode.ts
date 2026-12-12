@@ -2,6 +2,7 @@
 // (§3.13), the Safe's own ABI for calls on itself, then the bundled standard ABIs. Used for
 // one-line summaries (queue, history, import), the Verify page, and the calls in a batch.
 import type { Address } from 'viem'
+import { sameAddress } from '@/lib/format'
 import { type Decoded, decodeCalldata } from './decode'
 import { knownAbis, safeManagementAbi } from './known-abis'
 import type { SafeTx } from './safe-tx'
@@ -24,7 +25,7 @@ export function decodeOffline(
   const { label = (name) => name, selectors } = options
   const router = tx.operation === 0 ? decodeRouterFor(chainId, tx.to, tx.data) : undefined
   if (router) return router
-  return tx.to.toLowerCase() === safe.toLowerCase()
+  return sameAddress(tx.to, safe)
     ? decodeCalldata(tx.data, [{ source: 'Safe', abi: safeManagementAbi }])
     : decodeCalldata(
         tx.data,

@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { Hex } from './common'
 import { SafeTxPackage } from './package'
 
-export const Execution = Schema.Struct({
+const Execution = Schema.Struct({
   status: Schema.Literal('executed', 'failed'),
   txHash: Hex.pipe(Schema.filter((h) => h.length === 66 || 'Expected a transaction hash')),
   at: Schema.String.pipe(Schema.maxLength(40)),

@@ -140,12 +140,7 @@ export function guessCall(data: Hex, signatures: readonly string[]): Guess | und
     }
   })
   const [first, ...rest] = decodable
-  if (!first) return undefined
-  return {
-    signature: first.signature,
-    args: first.args,
-    alternatives: rest.map((r) => r.signature),
-  }
+  return first && { ...first, alternatives: rest.map((r) => r.signature) }
 }
 
 /**

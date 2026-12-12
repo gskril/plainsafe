@@ -67,6 +67,8 @@ export const UNISWAP: Readonly<Record<number, UniswapContracts>> = {
 /** Native ETH, as v4 and the router spell it. */
 export const ETH: Address = zeroAddress
 export const isEth = (a: Address) => a.toLowerCase() === ETH
+/** v3 trades WETH where the app says ETH. */
+const wrapped = (t: Address, c: UniswapContracts) => (isEth(t) ? c.weth : t)
 
 // ---------- routes ----------
 
@@ -111,20 +113,20 @@ export function candidateRoutes(intent: SwapIntent, c: UniswapContracts): Route[
         for (const f2 of V3_FEES) routes.push({ protocol, path: [a, x, b], fees: [f1, f2] })
     }
   }
-  const wrap = (t: Address) => (isEth(t) ? c.weth : t)
-  add('v3', wrap(intent.sell), wrap(intent.buy), [c.weth, c.usdc])
+  const [sell, buy] = [wrapped(intent.sell, c), wrapped(intent.buy, c)]
+  add('v3', sell, buy, [c.weth, c.usdc])
   // v4 treats WETH and ETH as different currencies; ETH↔WETH is a wrap, not a swap.
-  if (!(sameAddress(wrap(intent.sell), wrap(intent.buy)) && !sameAddress(intent.sell, intent.buy)))
+  if (!sameAddress(sell, buy) || sameAddress(intent.sell, intent.buy))
     add('v4', intent.sell, intent.buy, [ETH, c.usdc])
   return routes
 }
 
 export const encodeV3Path = (r: Route): Hex =>
   concat(
-    r.path.flatMap((t, i) => (i < r.fees.length ? [t, numberToUint24(r.fees[i] ?? 0)] : [t])),
+    r.path.flatMap((t, i) =>
+      i < r.fees.length ? [t, numberToHex(r.fees[i] ?? 0, { size: 3 })] : [t],
+    ),
   ).toLowerCase() as Hex
-
-const numberToUint24 = (n: number): Hex => encodePacked(['uint24'], [n])
 
 export function decodeV3Path(path: Hex): Route | undefined {
   const n = size(path)
@@ -365,18 +367,11 @@ export function swapCalls(
 
 export type V4Action =
   | {
-      readonly kind: 'swap-exact-in'
+      readonly kind: 'swap-exact-in' | 'swap-exact-in-single'
       readonly route: Route
       readonly amountIn: bigint
       readonly amountOutMinimum: bigint
       /** False when a pool has hooks or a non-standard tick spacing. */
-      readonly standardPools: boolean
-    }
-  | {
-      readonly kind: 'swap-exact-in-single'
-      readonly route: Route
-      readonly amountIn: bigint
-      readonly amountOutMinimum: bigint
       readonly standardPools: boolean
     }
   | { readonly kind: 'settle-all'; readonly currency: Address; readonly maxAmount: bigint }
@@ -628,18 +623,17 @@ export function v3PoolAddress(factory: Address, a: Address, b: Address, fee: num
 /** The v3 pool for each hop (v4 hops use the v3 pool of the same pair and fee, ETH as WETH). */
 export const twapPools = (r: Route, c: UniswapContracts) =>
   r.fees.map((fee, i) => {
-    const wrap = (t: Address) => (isEth(t) ? c.weth : t)
-    const tokenIn = wrap(r.path[i] as Address)
-    const tokenOut = wrap(r.path[i + 1] as Address)
+    const tokenIn = wrapped(r.path[i] as Address, c)
+    const tokenOut = wrapped(r.path[i + 1] as Address, c)
     return { pool: v3PoolAddress(c.v3Factory, tokenIn, tokenOut, fee), tokenIn, tokenOut, fee }
   })
 
 /** The mean tick over the window, rounded toward negative infinity like Uniswap's OracleLibrary. */
-export function meanTick(tickCumulatives: readonly [bigint, bigint], seconds = TWAP_SECONDS) {
+export function meanTick(tickCumulatives: readonly [bigint, bigint]) {
   const delta = tickCumulatives[1] - tickCumulatives[0]
-  let tick = delta / BigInt(seconds)
-  if (delta < 0n && delta % BigInt(seconds) !== 0n) tick -= 1n
-  return Number(tick)
+  const seconds = BigInt(TWAP_SECONDS)
+  const tick = delta / seconds
+  return Number(delta < 0n && delta % seconds !== 0n ? tick - 1n : tick)
 }
 
 /**
@@ -730,13 +724,14 @@ export function leavesFundsInRouter(call: RouterCall): boolean {
 
 /** Commands and v4 actions this decoder doesn't read, and v4 pools with hooks. */
 export function undecodedRouterParts(call: RouterCall): string[] {
+  const byte = (n: number) => numberToHex(n, { size: 1 })
   return call.commands.flatMap((x) => {
-    if (x.kind === 'other') return [`command 0x${x.command.toString(16).padStart(2, '0')}`]
+    if (x.kind === 'other') return [`command ${byte(x.command)}`]
     if (x.kind !== 'v4-swap') return []
     return x.actions.flatMap((a) =>
       a.kind === 'other'
-        ? [`v4 action 0x${a.action.toString(16).padStart(2, '0')}`]
-        : (a.kind === 'swap-exact-in' || a.kind === 'swap-exact-in-single') && !a.standardPools
+        ? [`v4 action ${byte(a.action)}`]
+        : 'standardPools' in a && !a.standardPools
           ? ['a v4 pool with hooks or a non-standard tick spacing']
           : [],
     )

@@ -75,7 +75,7 @@ export const pullFromService = (snapshot: SafeSnapshot, offset = 0) =>
       }
       const { pkg, skipped } = built.right
       unsupportedSignatures += skipped
-      if (pkg.hashes.safeTx.toLowerCase() !== t.safeTxHash.toLowerCase()) {
+      if (!sameHash(pkg, t.safeTxHash)) {
         rejected++
         continue
       }
@@ -138,11 +138,6 @@ export function mergePulls(a: PullResult, b: PullResult): PullResult {
   }
 }
 
-export interface PostResult {
-  readonly proposed: boolean
-  readonly confirmed: number
-}
-
 /** Post the owner signatures the service doesn't have yet, proposing the transaction if needed. */
 export const postToService = (
   v: VerifiedPackage,
@@ -167,7 +162,7 @@ export const postToService = (
       })
     if (plan.propose) yield* proposeTx(v.pkg, plan.propose)
     for (const s of plan.confirm) yield* confirmTx(chainId, safeTxHash, s)
-    return { proposed: !!plan.propose, confirmed: plan.confirm.length } satisfies PostResult
+    return { proposed: !!plan.propose, confirmed: plan.confirm.length }
   })
 
 /**

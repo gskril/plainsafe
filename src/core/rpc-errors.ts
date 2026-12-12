@@ -37,7 +37,7 @@ export function errorInfo(e: unknown): ErrorInfo {
 }
 
 const UNSUPPORTED =
-  /method not found|does not exist|not available|not allowed|not whitelisted|unsupported method|method .* not supported|not supported|unknown method/i
+  /method not found|does not exist|not available|not allowed|not whitelisted|unsupported method|not supported|unknown method/i
 
 /**
  * "Method not found", "not allowed" or "not whitelisted" means unsupported. Rate limits,

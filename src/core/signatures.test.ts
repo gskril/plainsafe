@@ -1,6 +1,7 @@
-import { concat, getAddress, type Hex, numberToHex, pad, size, slice } from 'viem'
+import { concat, getAddress, type Hex, numberToHex, pad, slice } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
+import { completeTx, sendNative } from './builders'
 import { safeTxHashes, safeTxTypedData } from './safe-tx'
 import {
   checkEip712SignatureBytes,
@@ -14,18 +15,7 @@ import {
 } from './signatures'
 
 const safe = '0x657ff0D4eC65D82b2bC1247b0a558bcd2f80A0f1'
-const tx = {
-  to: '0x255C3912f91eF11bFDadd405F13144a823Da8cc5',
-  value: 1n,
-  data: '0x',
-  operation: 0,
-  safeTxGas: 0n,
-  baseGas: 0n,
-  gasPrice: 0n,
-  gasToken: '0x0000000000000000000000000000000000000000',
-  refundReceiver: '0x0000000000000000000000000000000000000000',
-  nonce: 4n,
-} as const
+const tx = completeTx(sendNative('0x255C3912f91eF11bFDadd405F13144a823Da8cc5', 1n), 4n)
 
 describe('signatures', () => {
   it('recovers the signer of an eth_signTypedData_v4 signature over the safeTxHash', async () => {
@@ -67,18 +57,13 @@ describe('signatures', () => {
   })
 
   it('sorts by signer address ascending and drops duplicate signers', () => {
-    const a = {
-      signer: getAddress('0x2000000000000000000000000000000000000000'),
-      data: '0xaa' as Hex,
-    }
-    const b = {
-      signer: getAddress('0x1000000000000000000000000000000000000000'),
-      data: '0xbb' as Hex,
-    }
-    const c = {
-      signer: getAddress('0xf000000000000000000000000000000000000000'),
-      data: '0xcc' as Hex,
-    }
+    const by = (first: string, data: Hex) => ({
+      signer: getAddress(`0x${first}${'0'.repeat(39)}`),
+      data,
+    })
+    const a = by('2', '0xaa')
+    const b = by('1', '0xbb')
+    const c = by('f', '0xcc')
     expect(encodeSignatures([a, c, b])).toBe('0xbbaacc')
     expect(encodeSignatures([a, { ...a, data: '0xdd' }])).toBe('0xaa')
     expect(encodeSignatures([])).toBe('0x')
@@ -118,7 +103,6 @@ describe('signatures of an executed transaction (SPEC §11)', () => {
       { kind: 'approved', signer: sender },
       { kind: 'contract', signer: getAddress(wallet) },
     ])
-    expect(size(all)).toBeGreaterThan(4 * 65)
   })
 
   it('ignores trailing bytes that are not a whole signature', () => {

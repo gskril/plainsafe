@@ -34,25 +34,16 @@ export const inspectContract = (chainId: number, rawAddress: Address) =>
     const client = yield* rpc.client(chainId, 'whatsabi')
     const endpoint = endpointOf(yield* rpc.chain(chainId))
     const code = yield* rpcCall(endpoint, () => client.getCode({ address }))
-    if (!code || code === '0x') {
-      return result({
-        address,
-        hasCode: false,
-        implementation: address,
-        isProxy: false,
-        selectors: [],
-      })
-    }
+    // No proxy to follow: the address is its own implementation
+    const own = { address, implementation: address, isProxy: false, selectors: [] }
+    if (!code || code === '0x') return result({ ...own, hasCode: false })
     // EIP-7702 delegation designator: 0xef0100 followed by the 20-byte address
     if (code.startsWith(DELEGATION_PREFIX) && code.length === DELEGATION_PREFIX.length + 40) {
       return result({
-        address,
+        ...own,
         hasCode: true,
         codeHash: keccak256(code),
         delegatedTo: getAddress(`0x${code.slice(DELEGATION_PREFIX.length)}`),
-        implementation: address,
-        isProxy: false,
-        selectors: [],
       })
     }
     // whatsabi fetches code itself: hand it what we already have, and keep what it fetches
