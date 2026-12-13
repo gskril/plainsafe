@@ -457,7 +457,7 @@ Off until turned on per Safe. It uses the chain's own RPC and needs logs back to
 - **Subdomain gateways only.** A path gateway (`/ipfs/<cid>`) shares one origin across every site on it, so another site could read and change the app's stored data. When the path starts with `/ipfs/` or `/ipns/`, the app **refuses to run**, before `netguard` or any storage access, and links to the subdomain form. The check is in `main.tsx`.
 - Each gateway origin has its own storage. Back up and Restore moves data between origins and releases.
 - The build is reproducible: `base: './'`, a frozen lockfile, no timestamps.
-- `scripts/compute-cid.ts` computes the release CID locally with settings matching omnipin's. **CI fails if omnipin's CID differs.** The process is in `RELEASE.md`.
+- `scripts/compute-cid.ts` computes the release CID locally in one directory traversal with settings matching omnipin's. **CI fails if omnipin's CID differs.** The process is in `RELEASE.md`.
 
 ## 13. Testing
 
