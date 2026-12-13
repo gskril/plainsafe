@@ -449,7 +449,7 @@ Off until turned on per Safe. It uses the chain's own RPC and needs logs back to
 - **An empty result doesn't mean no events:** pruned nodes return `[]` without an error. So a history is **complete** only if `SafeSetup` was found **and** the number of executions equals the Safe's onchain nonce. Otherwise it is shown as incomplete, with the reason, never as if it were complete. An RPC that refuses historical logs is reported as unavailable.
 - **It runs in a dedicated Web Worker**, which installs `netguard` first and forwards its log entries, so the network rule and the single network log hold. It commits each chunk with its checkpoint, resumes after a reload, and only one tab scans a given Safe at a time. There is no background polling once the backfill is done.
 - **Recovering an execution's details,** in order: the L2 `SafeMultiSigTransaction` event; the L1 transaction's `execTransaction` calldata, accepted only if the recomputed safeTxHash matches the event's; a local package with that hash; otherwise "executed via another contract".
-- **The view** is a daily feed. Events an execution logged are folded into its row, and owners and threshold over time are rebuilt from the events. Each row opens to its calls, owner changes, signers and hashes, rendered like any other transaction (§7).
+- **The view** is a daily feed. Events an execution logged are folded into its row, and owners and threshold over time are rebuilt from the events. Each row opens to its calls, net owner changes, signers and hashes, rendered like any other transaction (§7).
 - Stored as a rebuildable cache (§9.5), left out of Back up. **Rebuild** rescans; **Turn off** deletes it.
 
 ## 12. Distribution and release
