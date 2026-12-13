@@ -11,7 +11,11 @@ afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 /** Empty and one-byte files, chunk-size boundaries, 175+ chunks, nesting, Unicode, a dotfile. */
 function fixture(dir: string) {
-  const bytes = (n: number) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + 3) % 251)
+  const bytes = (n: number) => {
+    const data = new Uint8Array(n)
+    for (let i = 0; i < n; i++) data[i] = (i * 7 + 3) % 251
+    return data
+  }
   mkdirSync(join(dir, 'a/b/c'), { recursive: true })
   mkdirSync(join(dir, 'empty-dir/inner'), { recursive: true })
   writeFileSync(join(dir, 'empty.txt'), '')
@@ -25,6 +29,15 @@ function fixture(dir: string) {
 }
 
 describe('compute-cid (SPEC §12)', () => {
+  it('keeps an empty root and omits subtrees containing only hidden files', () => {
+    const dir = join(root, 'empty')
+    mkdirSync(dir)
+    const empty = computeCid(dir)
+    mkdirSync(join(dir, 'a/b'), { recursive: true })
+    writeFileSync(join(dir, 'a/b/.hidden'), 'secret')
+    expect(computeCid(dir)).toBe(empty)
+  })
+
   it('matches omnipin for a directory with one small file', () => {
     const dir = join(root, 'one')
     mkdirSync(dir)

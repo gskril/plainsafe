@@ -143,17 +143,25 @@ function fileDag(content: Uint8Array): Built {
   return level[0] as Built
 }
 
-function directoryDag(dir: string): Built {
+function directoryLinks(dir: string): Link[] {
   const links: Link[] = []
-  for (const name of readdirSync(dir).sort()) {
+  for (const name of readdirSync(dir)) {
     if (name.startsWith('.')) continue
     const path = join(dir, name)
-    const isDir = statSync(path).isDirectory()
-    // A directory with no files isn't imported
-    if (isDir && isEmptyTree(path)) continue
-    const child = isDir ? directoryDag(path) : fileDag(readFileSync(path))
+    let child: Built
+    if (statSync(path).isDirectory()) {
+      const children = directoryLinks(path)
+      if (!children.length) continue
+      child = directoryDag(path, children)
+    } else {
+      child = fileDag(readFileSync(path))
+    }
     links.push({ hash: child.cid, name, tsize: child.size })
   }
+  return links
+}
+
+function directoryDag(dir: string, links: readonly Link[]): Built {
   const block = dagPb(links, UNIXFS_DIR)
   if (block.length > SETTINGS.shardThresholdBytes)
     throw new Error(`${dir} has too many entries for an unsharded directory`)
@@ -164,14 +172,7 @@ function directoryDag(dir: string): Built {
   }
 }
 
-function isEmptyTree(dir: string): boolean {
-  return readdirSync(dir).every((n) => {
-    const p = join(dir, n)
-    return n.startsWith('.') || (statSync(p).isDirectory() && isEmptyTree(p))
-  })
-}
-
-export const computeCid = (dir: string) => base32(directoryDag(dir).cid)
+export const computeCid = (dir: string) => base32(directoryDag(dir, directoryLinks(dir)).cid)
 
 if (import.meta.main) {
   const dir = process.argv[2] ?? 'dist'
