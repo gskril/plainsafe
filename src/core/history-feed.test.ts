@@ -150,6 +150,25 @@ describe('history feed (SPEC §11)', () => {
     expect(e4?.kind === 'execution' && e4.threshold).toBe(2)
   })
 
+  it('keeps the net change after repeated owner edits, even without setup', () => {
+    const edits = [
+      ev(60, 7, 'AddedOwner', { owner: C }),
+      ev(60, 7, 'RemovedOwner', { owner: B }),
+      ev(60, 7, 'RemovedOwner', { owner: C.toLowerCase() }),
+      ev(60, 7, 'AddedOwner', { owner: B }),
+      ev(60, 7, 'AddedOwner', { owner: C }),
+      ev(60, 7, 'RemovedOwner', { owner: B }),
+      exec(60, 7),
+    ]
+    for (const events of [edits, [setup, ...edits]]) {
+      const [item] = buildFeed(events)
+      expect(item?.kind === 'execution' && item.owners).toMatchObject({
+        added: [C],
+        removed: [B],
+      })
+    }
+  })
+
   it('treats an owner removed and added back in one execution as no change', () => {
     const r = ev(60, 7, 'RemovedOwner', { owner: B })
     const a = ev(60, 7, 'AddedOwner', { owner: B })

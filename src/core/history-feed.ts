@@ -121,14 +121,21 @@ function ownerChange(
     ['AddedOwner', 'RemovedOwner', 'ChangedThreshold'].includes(e.name),
   )
   if (!touched) return undefined
-  const addedRaw = effects.filter((e) => e.name === 'AddedOwner').map((e) => addr(e.args.owner))
-  const removedRaw = effects.filter((e) => e.name === 'RemovedOwner').map((e) => addr(e.args.owner))
-  // Removed and added back in the same execution is no change
-  const added = addedRaw.filter((a) => !removedRaw.some((r) => sameAddress(a, r)))
-  const removed = removedRaw.filter((r) => !addedRaw.some((a) => sameAddress(a, r)))
+  // Cancel opposite edits in log order, even when the initial owner set is unknown.
+  const added = new Set<Address>()
+  const removed = new Set<Address>()
+  for (const e of effects) {
+    if (e.name === 'AddedOwner') {
+      const owner = addr(e.args.owner)
+      if (!removed.delete(owner)) added.add(owner)
+    } else if (e.name === 'RemovedOwner') {
+      const owner = addr(e.args.owner)
+      if (!added.delete(owner)) removed.add(owner)
+    }
+  }
   return {
-    added,
-    removed,
+    added: [...added],
+    removed: [...removed],
     ...(before.owners && after.owners ? { before: before.owners, after: after.owners } : {}),
     ...(before.threshold !== undefined ? { thresholdBefore: before.threshold } : {}),
     ...(after.threshold !== undefined ? { thresholdAfter: after.threshold } : {}),
