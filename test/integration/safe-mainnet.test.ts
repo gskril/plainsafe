@@ -1,5 +1,4 @@
-// SPEC §4.4 / §13: the planning verification script (docs/planning/verification/safe.ts), as a
-// test of our own core/ code against real Mainnet Safes of each supported version.
+// SPEC §4.4 / §13: check core/ against real Mainnet Safes of each supported version.
 // Runs only when MAINNET_RPC_URL is set: `MAINNET_RPC_URL=https://… bun run test:integration`.
 // Signing uses throwaway keys made owners through eth_simulateV1 state overrides. Never real keys.
 import {
