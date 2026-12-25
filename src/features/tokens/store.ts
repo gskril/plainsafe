@@ -34,14 +34,7 @@ export const listTokenLists = Effect.gen(function* () {
 })
 
 export const saveTokenList = (record: TokenListRecord) =>
-  Effect.flatMap(Storage, (s) =>
-    s.put(
-      'tokenlists',
-      record.id,
-      TokenListRecord,
-      record.id === BUILT_IN_ID ? { ...record, tokens: [] } : record,
-    ),
-  )
+  Effect.flatMap(Storage, (s) => s.put('tokenlists', record.id, TokenListRecord, record))
 
 export const setListEnabled = (id: string, enabled: boolean) =>
   Effect.gen(function* () {

@@ -328,7 +328,7 @@ function Review({ plan, name }: { plan: CreationPlan; name: string }) {
             {state.step === 'pending'
               ? '…'
               : '. Check again to finish adding the Safe; the form stays locked until then.'}{' '}
-            {'txHash' in state && <ExplorerLink chainId={plan.chainId} hash={state.txHash} />}
+            <ExplorerLink chainId={plan.chainId} hash={state.txHash} />
           </p>
         )}
         <Button

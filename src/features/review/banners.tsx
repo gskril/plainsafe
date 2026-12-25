@@ -2,7 +2,6 @@ import { Callout } from '@/components/callout'
 import type { Banner } from '@/core/safety-rules'
 
 export function SafetyBanners({ banners }: { banners: readonly Banner[] }) {
-  if (!banners.length) return null
   return (
     <section className="flex flex-col gap-2" data-testid="banners">
       {banners.map((b) => (
