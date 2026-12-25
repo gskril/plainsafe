@@ -10,9 +10,8 @@ import { SimulationReverted, SimulationUnavailable } from '@/effect/errors'
 import type { SimulationResult } from '@/features/simulation/program'
 import { describeError } from '@/lib/errors'
 import { plural } from '@/lib/format'
-import { useTokenMeta } from '@/queries/contracts'
 import { useNativeCurrency } from '@/queries/settings'
-import { useTokenUniverse } from '@/queries/tokens'
+import { useToken } from '@/queries/tokens'
 
 type SimQuery = UseQueryResult<SimulationResult, Error>
 
@@ -129,12 +128,8 @@ const signed = (delta: bigint, text: string) => `${delta > 0n ? '+' : '−'}${te
 
 function ChangeRow({ chainId, change }: { chainId: number; change: BalanceChange }) {
   const native = useNativeCurrency(chainId)
-  const universe = useTokenUniverse(chainId)
   const erc20 = change.kind === 'erc20' ? change.token : undefined
-  const listed = erc20
-    ? universe?.find((t) => t.address.toLowerCase() === erc20.toLowerCase())
-    : undefined
-  const meta = useTokenMeta(chainId, erc20 && universe && !listed ? erc20 : undefined)
+  const { listed, token } = useToken(chainId, erc20)
   const abs = change.delta < 0n ? -change.delta : change.delta
   if (change.kind === 'native') {
     return (
@@ -144,12 +139,11 @@ function ChangeRow({ chainId, change }: { chainId: number; change: BalanceChange
     )
   }
   if (change.kind === 'erc20') {
-    const info = listed ?? meta.data
     return (
       <li className="flex flex-wrap items-center gap-2">
         <span className="font-mono">
-          {info
-            ? signed(change.delta, `${formatUnits(abs, info.decimals)} ${info.symbol}`)
+          {token
+            ? signed(change.delta, `${formatUnits(abs, token.decimals)} ${token.symbol}`)
             : signed(change.delta, `${abs.toString()} units`)}
         </span>
         {!listed && <span className="text-xs opacity-80">(not in your lists)</span>}

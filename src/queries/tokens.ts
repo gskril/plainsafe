@@ -15,6 +15,7 @@ import {
 } from '@/features/tokens/store'
 import { tokenMeta } from '@/features/tokens/token-meta'
 import type { TokenListRecord } from '@/schemas/tokenlist'
+import { useTokenMeta } from './contracts'
 import { keys } from './keys'
 import { FRESH_MS, STALE_MS } from './safes'
 import { useLoadedSettings } from './settings'
@@ -45,6 +46,19 @@ export function useTokenUniverse(chainId: number) {
         : undefined,
     [chainId, lists.data, mine.data],
   )
+}
+
+/**
+ * The token at `address`: from My tokens or an enabled list (`listed`), else read from its
+ * contract, once the lists have loaded without it.
+ */
+export function useToken(chainId: number, address: Address | undefined) {
+  const universe = useTokenUniverse(chainId)
+  const listed = address
+    ? universe?.find((t) => t.address.toLowerCase() === address.toLowerCase())
+    : undefined
+  const meta = useTokenMeta(chainId, universe && !listed ? address : undefined)
+  return { listed, token: listed ?? meta.data }
 }
 
 /** A cache-key fingerprint of a token set: its addresses, in any order and case. */

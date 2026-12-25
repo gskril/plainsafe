@@ -10,9 +10,8 @@ import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { RouterCommands } from '@/features/swap/router-view'
 import { argText } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useTokenMeta } from '@/queries/contracts'
 import { useChain } from '@/queries/settings'
-import { useTokenUniverse } from '@/queries/tokens'
+import { useToken } from '@/queries/tokens'
 
 function TrustBadge({ decoded, guess }: { decoded: Decoded; guess?: Guess | undefined }) {
   const [text, tone] =
@@ -170,20 +169,12 @@ function CallRows({
     decoded.kind === 'abi' &&
     decoded.source.startsWith('ERC-20') &&
     ['transfer', 'approve', 'transferFrom'].includes(decoded.functionName)
-  const universe = useTokenUniverse(chainId)
-  const listed = erc20
-    ? universe?.find((t) => t.address.toLowerCase() === call.to.toLowerCase())
-    : undefined
-  const meta = useTokenMeta(chainId, erc20 && universe && !listed ? call.to : undefined)
-  const token = listed
-    ? { symbol: listed.symbol, decimals: listed.decimals, source: `from ${listed.source}` }
-    : meta.data
-      ? {
-          symbol: meta.data.symbol,
-          decimals: meta.data.decimals,
-          source: 'not in your lists; read from the token contract',
-        }
-      : undefined
+  const { listed, token: found } = useToken(chainId, erc20 ? call.to : undefined)
+  const token = found && {
+    symbol: found.symbol,
+    decimals: found.decimals,
+    source: listed ? `from ${listed.source}` : 'not in your lists; read from the token contract',
+  }
   return (
     <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
       <dt className="text-muted-foreground">{call.operation === 1 ? 'Delegatecall to' : 'To'}</dt>
