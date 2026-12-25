@@ -1,7 +1,7 @@
 // Settings → Clear signing (SPEC §3.12, §7.2): imported descriptors, trusted auditors, and the
 // pinned registry commit.
-import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { DeleteButton } from '@/components/delete-button'
 import { FileButton } from '@/components/file-button'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -62,14 +62,7 @@ function ImportedDescriptors() {
                     SHA-256 {d.id.slice(0, 16)}…
                   </span>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${d.name}`}
-                  onClick={() => remove.mutate(d.id)}
-                >
-                  <Trash2 />
-                </Button>
+                <DeleteButton label={`Delete ${d.name}`} onClick={() => remove.mutate(d.id)} />
               </li>
             )
           })}
@@ -104,14 +97,10 @@ function TrustedAuditors() {
         {settings.trustedAuditors.map((a) => (
           <li key={a} className="flex items-center gap-3 p-3">
             <span className="flex-1 font-mono text-xs break-all">{a}</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Remove ${a}`}
+            <DeleteButton
+              label={`Remove ${a}`}
               onClick={() => set(settings.trustedAuditors.filter((x) => x !== a))}
-            >
-              <Trash2 />
-            </Button>
+            />
           </li>
         ))}
         {settings.trustedAuditors.length === 0 && (

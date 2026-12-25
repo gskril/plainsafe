@@ -1,7 +1,8 @@
 // Settings → Token lists and My tokens (SPEC §3.12, §10).
 import { Either } from 'effect'
-import { Download, Trash2 } from 'lucide-react'
+import { Download } from 'lucide-react'
 import { useState } from 'react'
+import { DeleteButton } from '@/components/delete-button'
 import { FileButton } from '@/components/file-button'
 import { AddressField } from '@/components/inputs'
 import { Select } from '@/components/select'
@@ -19,7 +20,7 @@ import { netguard, originOf } from '@/netguard'
 import { useResolvedAddress } from '@/queries/ens'
 import { useChainName, useLoadedSettings, useSaveSettings } from '@/queries/settings'
 import { useMyTokens, useTokenLists, useTokenMutations } from '@/queries/tokens'
-import { grantOrigin, revokeGrant } from './policy-sync'
+import { withGrant } from './policy-sync'
 
 export function TokensSettings() {
   return (
@@ -55,14 +56,7 @@ function TokenLists() {
               onCheckedChange={(enabled) => m.setEnabled.mutate({ id: l.id, enabled })}
             />
             {l.id !== BUILT_IN_ID && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Delete ${l.name}`}
-                onClick={() => m.deleteList.mutate(l.id)}
-              >
-                <Trash2 />
-              </Button>
+              <DeleteButton label={`Delete ${l.name}`} onClick={() => m.deleteList.mutate(l.id)} />
             )}
           </li>
         ))}
@@ -149,13 +143,8 @@ function ImportList() {
   }
   const once = async () => {
     if (!askOrigin || !target) return
-    grantOrigin(askOrigin)
-    try {
-      await fetchList(target)
-    } finally {
-      revokeGrant(askOrigin)
-      setAskOrigin(undefined)
-    }
+    await withGrant(askOrigin, () => fetchList(target))
+    setAskOrigin(undefined)
   }
   const always = () => {
     if (!askOrigin || !target) return
@@ -289,14 +278,10 @@ function MyTokens() {
                 {chainName(t.chainId)} · {shortAddress(t.address)} · {t.decimals} decimals
               </span>
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={`Remove ${t.symbol}`}
+            <DeleteButton
+              label={`Remove ${t.symbol}`}
               onClick={() => m.removeMine.mutate({ chainId: t.chainId, address: t.address })}
-            >
-              <Trash2 />
-            </Button>
+            />
           </li>
         ))}
       </ul>

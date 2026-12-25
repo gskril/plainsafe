@@ -1,6 +1,6 @@
 // Settings → Network access and Network log (SPEC §3.12, §8.1, §8.2).
 import { useQueryClient } from '@tanstack/react-query'
-import { Trash2 } from 'lucide-react'
+import { DeleteButton } from '@/components/delete-button'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { LogSummary, NetworkLogList } from '@/features/network-log/network-log'
@@ -90,10 +90,8 @@ export function NetworkAccessSettings() {
             {caps.tokenListOrigins.map((o) => (
               <li key={o} className="flex items-center gap-3 p-3">
                 <span className="flex-1 font-mono text-xs">{o}</span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Stop allowing ${o}`}
+                <DeleteButton
+                  label={`Stop allowing ${o}`}
                   onClick={() =>
                     save({
                       ...settings,
@@ -103,9 +101,7 @@ export function NetworkAccessSettings() {
                       },
                     })
                   }
-                >
-                  <Trash2 />
-                </Button>
+                />
               </li>
             ))}
           </ul>

@@ -18,7 +18,7 @@ export function grantOrigin(origin: string) {
 }
 
 /** End a one-off grant (for example "fetch this token list once"). */
-export function revokeGrant(origin: string) {
+function revokeGrant(origin: string) {
   grants.delete(origin)
   apply()
 }
