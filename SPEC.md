@@ -199,7 +199,7 @@ Slots 0–5 are singleton, modules, owners, ownerCount, threshold and nonce; slo
 
 ### 4.4 Verification
 
-`test/integration/safe-mainnet.test.ts` checks these assumptions against real Mainnet Safes of each supported version: the authenticity check, the storage slots, our hashes against `domainSeparator()` and `getTransactionHash()`, signature encoding and ordering through `eth_simulateV1`, and both simulation levels. It needs `MAINNET_RPC_URL`.
+`test/integration/safe-mainnet.test.ts` checks these assumptions against real Mainnet Safes of each supported version: the authenticity check, the storage slots, our hashes against `domainSeparator()` and `getTransactionHash()`, and signature encoding and ordering through `eth_simulateV1`. `simulation-mainnet.test.ts`, beside it, checks both simulation levels. Both need `MAINNET_RPC_URL`.
 
 ## 5. Hashing and signatures
 

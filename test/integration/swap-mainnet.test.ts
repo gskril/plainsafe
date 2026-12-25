@@ -9,13 +9,12 @@ import {
   parseAbi,
   parseEther,
   parseEventLogs,
-  zeroAddress,
 } from 'viem'
 import { mainnet } from 'viem/chains'
 import { describe, expect, it } from 'vitest'
+import { completeTx } from '@/core/builders'
 import { deployments } from '@/core/deployments'
 import { encodeMultiSend } from '@/core/multisend'
-import type { SafeTx } from '@/core/safe-tx'
 import { balanceChanges, NATIVE_PSEUDO_TOKEN, queueSimulationRequest } from '@/core/simulation'
 import {
   bestQuote,
@@ -50,16 +49,7 @@ const multiSendCallOnly = deployments.multiSendCallOnly.find(
 )?.address as Address
 
 const tx = (call: { to: Address; value: bigint; data: `0x${string}` }, nonce: bigint, op: 0 | 1) =>
-  ({
-    ...call,
-    operation: op,
-    safeTxGas: 0n,
-    baseGas: 0n,
-    gasPrice: 0n,
-    gasToken: zeroAddress,
-    refundReceiver: zeroAddress,
-    nonce,
-  }) satisfies SafeTx
+  completeTx({ ...call, operation: op }, nonce)
 
 describe.skipIf(!RPC)('swaps on Mainnet through Universal Router 2.2.0 (SPEC §3.13)', () => {
   const client = createPublicClient({ chain: mainnet, transport: http(RPC, { retryCount: 3 }) })
