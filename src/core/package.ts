@@ -33,7 +33,6 @@ export function makePackage(args: {
   tx: SafeTx
   signatures?: readonly PackageSignature[]
   note?: string | undefined
-  createdAt?: string
 }): SafeTxPackage {
   const { tx } = args
   return {
@@ -57,7 +56,7 @@ export function makePackage(args: {
     hashes: safeTxHashes(args.chainId, args.safe, tx),
     signatures: sortSignatures(args.signatures ?? []),
     ...(args.note ? { note: args.note } : {}),
-    createdAt: args.createdAt ?? new Date().toISOString(),
+    createdAt: new Date().toISOString(),
   }
 }
 

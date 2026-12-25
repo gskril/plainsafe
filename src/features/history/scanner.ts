@@ -29,8 +29,6 @@ export interface ScanProgress {
   readonly status: 'scanning' | 'following' | 'complete' | 'incomplete' | 'unavailable'
   readonly reason?: string
   readonly scannedDownTo?: bigint
-  readonly finalizedHead?: bigint
-  readonly floor: bigint
   readonly executions: number
   readonly onchainNonce?: bigint
   readonly events: readonly HistoryEvent[]
@@ -101,8 +99,6 @@ function toProgress(
     status,
     ...extra,
     ...(s.scannedDownTo !== undefined ? { scannedDownTo: s.scannedDownTo } : {}),
-    ...(s.finalizedHead !== undefined ? { finalizedHead: s.finalizedHead } : {}),
-    floor: s.floor,
     executions: events.filter((e) => isExecution(e.name)).length,
     events,
   }

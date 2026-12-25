@@ -4,11 +4,6 @@
     "tag": "v1.37.63",
     "commit": "91cc318928826ea91357dc93b967480d7a79c2a1"
   },
-  "supportedVersions": [
-    "1.3.0",
-    "1.4.1",
-    "1.5.0"
-  ],
   "singletons": [
     {
       "contractName": "GnosisSafe",

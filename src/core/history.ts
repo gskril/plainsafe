@@ -99,7 +99,6 @@ export const isExecution = (name: string) =>
 type HistoryStatus =
   | { readonly kind: 'complete' }
   | { readonly kind: 'incomplete'; readonly reason: string }
-  | { readonly kind: 'unavailable'; readonly reason: string }
 
 /**
  * Whether the stored history is complete (SPEC §11): the Safe's creation was found, and every
