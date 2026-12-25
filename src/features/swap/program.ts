@@ -1,7 +1,6 @@
 // Swap through Uniswap (SPEC §3.13, P1): quotes, the TWAP check and the batch, over RPC only.
 import { Effect } from 'effect'
 import { erc20Abi, getAddress, keccak256 } from 'viem'
-import { needsDeployless, toViemChain } from '@/chains'
 import type { TxCall } from '@/core/builders'
 import { deployments } from '@/core/deployments'
 import { encodeMultiSend } from '@/core/multisend'
@@ -25,19 +24,7 @@ import {
   type UniswapContracts,
   v3PoolAbi,
 } from '@/core/uniswap'
-import { endpointOf, pinBlock, Rpc, rpcCall } from '@/effect/rpc'
-
-const clientFor = (chainId: number) =>
-  Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const settings = yield* rpc.chain(chainId)
-    const client = yield* rpc.client(chainId, 'swap')
-    return {
-      client,
-      endpoint: endpointOf(settings),
-      deployless: needsDeployless(toViemChain(settings)),
-    }
-  })
+import { clientFor, pinBlock, rpcCall } from '@/effect/rpc'
 
 /**
  * The chain's Uniswap contracts, if every one has code (SPEC §3.13): otherwise the swap is
@@ -47,7 +34,7 @@ export const swapContracts = (chainId: number) =>
   Effect.gen(function* () {
     const c = UNISWAP[chainId]
     if (!c) return undefined
-    const { client, endpoint } = yield* clientFor(chainId)
+    const { client, endpoint } = yield* clientFor(chainId, 'swap')
     // Every bundled contract (SPEC §3.13), USDC included: it's the middle hop of two-hop routes
     const addresses = [
       c.universalRouter,
@@ -81,7 +68,7 @@ const twapCheck = (
   block: bigint,
 ) =>
   Effect.gen(function* () {
-    const { client, endpoint, deployless } = yield* clientFor(chainId)
+    const { client, endpoint, deployless } = yield* clientFor(chainId, 'swap')
     const hops = twapPools(route, c)
     const results = yield* rpcCall(endpoint, () =>
       client.multicall({
@@ -114,7 +101,7 @@ const twapCheck = (
 /** One multicall of quoter calls at a pinned block; the best output wins (SPEC §3.13). */
 export const quoteSwap = (chainId: number, c: UniswapContracts, intent: SwapIntent) =>
   Effect.gen(function* () {
-    const { client, endpoint, deployless } = yield* clientFor(chainId)
+    const { client, endpoint, deployless } = yield* clientFor(chainId, 'swap')
     const block = yield* pinBlock(chainId, client, endpoint)
     const routes = candidateRoutes(intent, c)
     if (routes.length === 0) return undefined
@@ -140,7 +127,7 @@ export const quoteSwap = (chainId: number, c: UniswapContracts, intent: SwapInte
 /** A fresh quote for exactly this route (review and execute, SPEC §3.13). */
 export const requote = (chainId: number, c: UniswapContracts, route: Route, amountIn: bigint) =>
   Effect.gen(function* () {
-    const { client, endpoint } = yield* clientFor(chainId)
+    const { client, endpoint } = yield* clientFor(chainId, 'swap')
     const block = yield* pinBlock(chainId, client, endpoint)
     const call = quoteCall(route, amountIn, c)
     const result = yield* rpcCall(endpoint, () =>
@@ -160,7 +147,7 @@ export const requote = (chainId: number, c: UniswapContracts, route: Route, amou
  */
 const multiSendCallOnly = (chainId: number, version: string) =>
   Effect.gen(function* () {
-    const { client, endpoint } = yield* clientFor(chainId)
+    const { client, endpoint } = yield* clientFor(chainId, 'swap')
     const candidates = [...deployments.multiSendCallOnly]
       .filter((m) => m.variant !== 'zksync')
       .sort((a, b) => Number(b.version === version) - Number(a.version === version))
@@ -181,7 +168,7 @@ const multiSendCallOnly = (chainId: number, version: string) =>
  */
 export const buildSwap = (chainId: number, version: string, c: UniswapContracts, plan: SwapPlan) =>
   Effect.gen(function* () {
-    const { client, endpoint } = yield* clientFor(chainId)
+    const { client, endpoint } = yield* clientFor(chainId, 'swap')
     const allowance = isEth(plan.intent.sell)
       ? 0n
       : yield* rpcCall(endpoint, () =>

@@ -1,8 +1,7 @@
 // Onchain approvals (SPEC §5.2, P1): owners who called approveHash(safeTxHash) count as signers.
 import { Effect } from 'effect'
 import { type Address, type Hex, parseAbi } from 'viem'
-import { needsDeployless, toViemChain } from '@/chains'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, rpcCall } from '@/effect/rpc'
 
 export const approveHashAbi = parseAbi([
   'function approveHash(bytes32 hashToApprove)',
@@ -23,11 +22,9 @@ export const readApprovalsMany = (
   Effect.gen(function* () {
     const out = new Map<string, Address[]>()
     if (owners.length === 0 || safeTxHashes.length === 0) return out
-    const rpc = yield* Rpc
-    const chain = yield* rpc.chain(chainId)
-    const client = yield* rpc.client(chainId, 'approvals')
+    const { client, endpoint, deployless } = yield* clientFor(chainId, 'approvals')
     const pairs = safeTxHashes.flatMap((hash) => owners.map((owner) => [owner, hash] as const))
-    const results = yield* rpcCall(endpointOf(chain), () =>
+    const results = yield* rpcCall(endpoint, () =>
       client.multicall({
         contracts: pairs.map(([owner, hash]) => ({
           address: safe,
@@ -37,7 +34,7 @@ export const readApprovalsMany = (
         })),
         blockNumber: block,
         allowFailure: false,
-        deployless: needsDeployless(toViemChain(chain)),
+        deployless,
       }),
     )
     pairs.forEach(([owner, hash], i) => {

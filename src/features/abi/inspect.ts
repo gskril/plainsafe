@@ -4,7 +4,7 @@ import { whatsabi } from '@shazow/whatsabi'
 import { Effect } from 'effect'
 import { type Address, getAddress, type Hex, keccak256 } from 'viem'
 import { InspectionTooLarge } from '@/effect/errors'
-import { endpointOf, RPC_RETRY, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, RPC_RETRY, rpcCall } from '@/effect/rpc'
 import { rpcFailure } from '@/effect/rpc-failure'
 import { followProxyChain, isTooManyReads, MAX_INSPECTION_READS } from './proxy-chain'
 
@@ -30,9 +30,7 @@ const result = (r: ContractInspection): ContractInspection => r
 export const inspectContract = (chainId: number, rawAddress: Address) =>
   Effect.gen(function* () {
     const address = getAddress(rawAddress)
-    const rpc = yield* Rpc
-    const client = yield* rpc.client(chainId, 'whatsabi')
-    const endpoint = endpointOf(yield* rpc.chain(chainId))
+    const { client, endpoint } = yield* clientFor(chainId, 'whatsabi')
     const code = yield* rpcCall(endpoint, () => client.getCode({ address }))
     // No proxy to follow: the address is its own implementation
     const own = { address, implementation: address, isProxy: false, selectors: [] }

@@ -1,9 +1,8 @@
 // Token symbol and decimals over RPC (SPEC §3.3: decimals from the list or from RPC).
 import { Effect } from 'effect'
 import { type Address, erc20Abi, getAddress } from 'viem'
-import { needsDeployless, toViemChain } from '@/chains'
 import { RpcError } from '@/effect/errors'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, rpcCall } from '@/effect/rpc'
 
 interface TokenMeta {
   readonly address: Address
@@ -15,10 +14,7 @@ interface TokenMeta {
 export const tokenMeta = (chainId: number, token: Address) =>
   Effect.gen(function* () {
     const address = getAddress(token)
-    const rpc = yield* Rpc
-    const chain = yield* rpc.chain(chainId)
-    const client = yield* rpc.client(chainId, 'token-meta')
-    const endpoint = endpointOf(chain)
+    const { client, endpoint, deployless } = yield* clientFor(chainId, 'token-meta')
     const [symbol, name, decimals] = yield* rpcCall(endpoint, () =>
       client.multicall({
         contracts: [
@@ -27,7 +23,7 @@ export const tokenMeta = (chainId: number, token: Address) =>
           { address, abi: erc20Abi, functionName: 'decimals' },
         ],
         allowFailure: true,
-        deployless: needsDeployless(toViemChain(chain)),
+        deployless,
       }),
     )
     if (decimals.status !== 'success') {

@@ -1,11 +1,10 @@
 // Loading and verifying a Safe (SPEC §3.2, §4.2, §8.4): everything is read at one pinned block.
 import { Data, Effect } from 'effect'
 import { type Address, getAddress, parseAbi } from 'viem'
-import { needsDeployless, toViemChain } from '@/chains'
 import { type Authenticity, checkAuthenticity } from '@/core/authenticity'
 import { deployments } from '@/core/deployments'
 import { SLOT, singletonFromSlot0, slot } from '@/core/safe-layout'
-import { endpointOf, pinBlock, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, pinBlock, rpcCall } from '@/effect/rpc'
 
 export class NotAContract extends Data.TaggedError('NotAContract')<{
   readonly chainId: number
@@ -37,11 +36,7 @@ export interface SafeSnapshot {
 export const loadSafe = (chainId: number, rawAddress: Address) =>
   Effect.gen(function* () {
     const address = getAddress(rawAddress)
-    const rpc = yield* Rpc
-    const settings = yield* rpc.chain(chainId)
-    const client = yield* rpc.client(chainId, 'safe')
-    const endpoint = endpointOf(settings)
-    const chain = toViemChain(settings)
+    const { client, endpoint, deployless } = yield* clientFor(chainId, 'safe')
 
     // Pin one block; always the latest, so pins never age past what full nodes keep (§8.4).
     const block = yield* pinBlock(chainId, client, endpoint)
@@ -59,7 +54,7 @@ export const loadSafe = (chainId: number, rawAddress: Address) =>
           ],
           allowFailure: true,
           blockNumber: block,
-          deployless: needsDeployless(chain),
+          deployless,
         }),
       ]),
     )

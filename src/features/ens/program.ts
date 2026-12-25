@@ -4,15 +4,12 @@ import { type Address, getAddress } from 'viem'
 import { normalize } from 'viem/ens'
 import { coinTypeFor, ensChainFor } from '@/core/ens'
 import { RpcError } from '@/effect/errors'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, rpcCall } from '@/effect/rpc'
 
 /** Address → name. The Universal Resolver only returns a name whose forward lookup matches. */
 export const lookupName = (chainId: number, address: Address) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const ensChain = ensChainFor(chainId)
-    const client = yield* rpc.client(ensChain, 'ens')
-    const endpoint = endpointOf(yield* rpc.chain(ensChain))
+    const { client, endpoint } = yield* clientFor(ensChainFor(chainId), 'ens')
     return yield* rpcCall(endpoint, () =>
       client.getEnsName({ address, coinType: coinTypeFor(chainId) }).catch((e: unknown) => {
         // A name the resolver can't produce (no primary name, off-chain with CCIP-read off, …)
@@ -37,10 +34,7 @@ export const resolveName = (chainId: number, name: string) =>
     } catch {
       return yield* new RpcError({ endpoint: 'ENS', message: `“${name}” is not a valid ENS name.` })
     }
-    const rpc = yield* Rpc
-    const ensChain = ensChainFor(chainId)
-    const client = yield* rpc.client(ensChain, 'ens')
-    const endpoint = endpointOf(yield* rpc.chain(ensChain))
+    const { client, endpoint } = yield* clientFor(ensChainFor(chainId), 'ens')
     const address = yield* rpcCall(endpoint, () =>
       client
         .getEnsAddress({ name: normalized, coinType: coinTypeFor(chainId) })
