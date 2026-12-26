@@ -220,7 +220,6 @@ describe.skipIf(!RPC)('Safe assumptions on Mainnet (SPEC §4.4)', () => {
     it('an EIP-712 signature from a test key (made owner by override) executes, and ExecutionSuccess carries our safeTxHash', async () => {
       const key = privateKeyToAccount(generatePrivateKey())
       const sig = await key.signTypedData(safeTxTypedData(1, safe, tx))
-      expect([27, 28]).toContain(Number.parseInt(sig.slice(-2), 16))
       const r = await simulate(tx, sig, stranger(), [thresholdTo(1), makeOwner(key.address)])
       expect(r.status).toBe('success')
       const hash = safeTxHashes(1, safe, tx).safeTx

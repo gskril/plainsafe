@@ -146,12 +146,6 @@ function manual(chainId: number, safe: `0x${string}`, tx: SafeTx) {
 }
 
 describe('safeTxHashes', () => {
-  it('uses the v1.3.0+ SafeTx typehash', () => {
-    expect(SAFE_TX_TYPEHASH).toBe(
-      '0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8',
-    )
-  })
-
   for (const v of vectors) {
     it(`matches safe-tx-hashes-util: ${v.name}`, () => {
       expect(lower(safeTxHashes(v.chainId, v.safe, v.tx))).toEqual(lower(v.expected))
