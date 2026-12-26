@@ -13,7 +13,6 @@ export interface ContractInfo {
 
 export const deployments = data as unknown as DeploymentTables & {
   readonly source: { readonly repo: string; readonly tag: string; readonly commit: string }
-  readonly supportedVersions: readonly string[]
   readonly singletons: readonly (SingletonInfo & { readonly address: Address })[]
   readonly multiSend: readonly ContractInfo[]
   readonly multiSendCallOnly: readonly ContractInfo[]

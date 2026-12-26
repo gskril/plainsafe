@@ -4,9 +4,7 @@
 import {
   type Address,
   createPublicClient,
-  decodeAbiParameters,
   encodeAbiParameters,
-  encodeFunctionData,
   type Hex,
   http,
   keccak256,
@@ -19,6 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { checkAuthenticity } from '@/core/authenticity'
 import { completeTx, sendNative } from '@/core/builders'
 import { deployments } from '@/core/deployments'
+import { execTransactionData } from '@/core/execution'
 import { ownersSlot, SLOT, singletonFromSlot0, slot, word } from '@/core/safe-layout'
 import { type SafeTx, safeTxHashes, safeTxTypedData } from '@/core/safe-tx'
 import { encodeSignatures, prevalidatedSignature } from '@/core/signatures'
@@ -50,11 +49,6 @@ const safeAbi = parseAbi([
   'function VERSION() view returns (string)',
   'function domainSeparator() view returns (bytes32)',
   'function getTransactionHash(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, uint256 _nonce) view returns (bytes32)',
-  'function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)',
-  'function simulateAndRevert(address targetContract, bytes calldataPayload)',
-])
-const accessorAbi = parseAbi([
-  'function simulate(address to, uint256 value, bytes data, uint8 operation) returns (uint256 estimate, bool success, bytes returnData)',
 ])
 const EXECUTION_SUCCESS = keccak256(toHex('ExecutionSuccess(bytes32,uint256)'))
 const ETH_PSEUDO = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
@@ -145,11 +139,7 @@ describe.skipIf(!RPC)('Safe assumptions on Mainnet (SPEC §4.4)', () => {
               {
                 from,
                 to: safe,
-                data: encodeFunctionData({
-                  abi: safeAbi,
-                  functionName: 'execTransaction',
-                  args: [...args(t).slice(0, 9), signatures] as never,
-                }),
+                data: execTransactionData(t, signatures),
               },
             ],
           },
@@ -294,44 +284,6 @@ describe.skipIf(!RPC)('Safe assumptions on Mainnet (SPEC §4.4)', () => {
       )
       expect(r.status).toBe('success')
       expect(r.logs?.some((l) => l.address.toLowerCase() === ETH_PSEUDO)).toBe(true)
-    })
-
-    it('simulateAndRevert(SimulateTxAccessor, simulate(…)) decodes to success with a gas estimate (SPEC §7.5 level 2)', async () => {
-      const accessor = deployments.simulateTxAccessor.find(
-        (a) => a.version === version && a.variant === 'canonical',
-      )?.address as Address
-      const payload = encodeFunctionData({
-        abi: accessorAbi,
-        functionName: 'simulate',
-        args: [tx.to, 0n, '0x', 0],
-      })
-      const data = encodeFunctionData({
-        abi: safeAbi,
-        functionName: 'simulateAndRevert',
-        args: [accessor, payload],
-      })
-      let raw: Hex | undefined
-      try {
-        await client.call({ to: safe, data, blockNumber: block })
-      } catch (e) {
-        const found = (e as { walk?: (f: (x: unknown) => boolean) => unknown }).walk?.(
-          (x) => typeof (x as { data?: unknown })?.data === 'string',
-        ) as { data?: Hex } | undefined
-        raw = found?.data
-      }
-      expect(raw).toBeDefined()
-      const hex = raw as Hex
-      // revert data: abi.encode(bool success, bytes response)
-      const success = BigInt(hex.slice(0, 66)) === 1n
-      const length = Number(BigInt(`0x${hex.slice(66, 130)}`))
-      const response = `0x${hex.slice(130, 130 + length * 2)}` as Hex
-      const [estimate, innerSuccess] = decodeAbiParameters(
-        [{ type: 'uint256' }, { type: 'bool' }, { type: 'bytes' }],
-        response,
-      )
-      expect(success).toBe(true)
-      expect(innerSuccess).toBe(true)
-      expect(estimate).toBeGreaterThan(0n)
     })
   })
 })

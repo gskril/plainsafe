@@ -19,7 +19,7 @@ import {
   type SimEvent,
 } from '@/core/simulation'
 import { SimulationReverted, SimulationUnavailable } from '@/effect/errors'
-import { endpointOf, RPC_RETRY, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, RPC_RETRY, Rpc, rpcCall } from '@/effect/rpc'
 import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { NetguardBlockedError } from '@/netguard/guard'
 import type { ChainSettings } from '@/schemas/settings'
@@ -144,11 +144,8 @@ const level2 = (
 
 export const simulate = (chainId: number, safe: SafeSnapshot, tx: SafeTx, safeTxHash: Hex) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const chain = yield* rpc.chain(chainId)
-    const client = yield* rpc.client(chainId, 'simulation')
-    const endpoint = endpointOf(chain)
-    const key = supportKey(chain.rpc, chainId)
+    const { settings, client, endpoint } = yield* clientFor(chainId, 'simulation')
+    const key = supportKey(settings.rpc, chainId)
     const version = safe.authenticity.status === 'verified' ? safe.authenticity.version : undefined
     const owner = safe.owners?.[0]
     const reverted = (level: 1 | 2, o: { reason: string; gasUsed?: bigint }) =>

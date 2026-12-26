@@ -116,8 +116,7 @@ export function candidateRoutes(intent: SwapIntent, c: UniswapContracts): Route[
   const [sell, buy] = [wrapped(intent.sell, c), wrapped(intent.buy, c)]
   add('v3', sell, buy, [c.weth, c.usdc])
   // v4 treats WETH and ETH as different currencies; ETH↔WETH is a wrap, not a swap.
-  if (!sameAddress(sell, buy) || sameAddress(intent.sell, intent.buy))
-    add('v4', intent.sell, intent.buy, [ETH, c.usdc])
+  if (!sameAddress(sell, buy)) add('v4', intent.sell, intent.buy, [ETH, c.usdc])
   return routes
 }
 

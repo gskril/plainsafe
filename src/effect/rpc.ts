@@ -8,7 +8,7 @@ import {
   type PublicClient,
   type Transport,
 } from 'viem'
-import { toViemChain } from '@/chains'
+import { needsDeployless, toViemChain } from '@/chains'
 import { ccipRequest } from '@/features/ens/ccip'
 import { WALLET_ENDPOINT } from '@/lib/errors'
 import { netguard } from '@/netguard'
@@ -86,7 +86,7 @@ export interface RpcApi {
 
 export class Rpc extends Context.Tag('Rpc')<Rpc, RpcApi>() {}
 
-export const endpointOf = (c: ChainSettings) => (c.rpc._tag === 'url' ? c.rpc.url : WALLET_ENDPOINT)
+const endpointOf = (c: ChainSettings) => (c.rpc._tag === 'url' ? c.rpc.url : WALLET_ENDPOINT)
 
 const chainOf = (chainId: number) =>
   Effect.suspend(() => {
@@ -144,6 +144,20 @@ export const RpcLive = Layer.succeed(Rpc, {
       )
     }),
 })
+
+/** What a program needs to read from a chain; `tag` names the caller in the network log. */
+export const clientFor = (chainId: number, tag: string) =>
+  Effect.gen(function* () {
+    const rpc = yield* Rpc
+    const settings = yield* rpc.chain(chainId)
+    const client = yield* rpc.client(chainId, tag)
+    return {
+      settings,
+      client,
+      endpoint: endpointOf(settings),
+      deployless: needsDeployless(toViemChain(settings)),
+    }
+  })
 
 /** RPC errors are retried up to 2 times before they're shown: racing upstreams may differ (§8.4). */
 export const RPC_RETRY = { times: 2, schedule: Schedule.exponential('400 millis') } as const

@@ -1,6 +1,6 @@
 // Settings → Address book (SPEC §3.12). Labels come only from here, never from packages (§6).
-import { Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { DeleteButton } from '@/components/delete-button'
 import { AddressField } from '@/components/inputs'
 import { Select } from '@/components/select'
 import { Button } from '@/components/ui/button'
@@ -52,14 +52,10 @@ export function AddressBookSettings() {
                   {e.address} · {chainName(e.chainId)}
                 </span>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Delete the label ${e.label}`}
+              <DeleteButton
+                label={`Delete the label ${e.label}`}
                 onClick={() => remove.mutate({ chainId: e.chainId, address: e.address })}
-              >
-                <Trash2 />
-              </Button>
+              />
             </li>
           ))}
         </ul>

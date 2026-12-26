@@ -1,6 +1,5 @@
 // Settings → ABI library (SPEC §3.12, §7.3): ABIs you pasted, tied to implementation code.
-import { Trash2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { DeleteButton } from '@/components/delete-button'
 import { Input } from '@/components/ui/input'
 import { plural } from '@/lib/format'
 import { useRemoveAbi, useSaveAbi, useSavedAbis } from '@/queries/contracts'
@@ -50,14 +49,10 @@ export function AbiSettings() {
                     {r.codeHash.slice(0, 10)}… · {plural(functions, 'function')}
                   </span>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete the ABI ${r.label}`}
+                <DeleteButton
+                  label={`Delete the ABI ${r.label}`}
                   onClick={() => remove.mutate({ chainId: r.chainId, codeHash: r.codeHash })}
-                >
-                  <Trash2 />
-                </Button>
+                />
               </li>
             )
           })}

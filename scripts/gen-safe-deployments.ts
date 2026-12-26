@@ -285,7 +285,6 @@ async function main() {
   const derived = await deriveProxies(mainnetClient as PublicClient)
   const result = {
     source: SOURCE,
-    supportedVersions: [...SUPPORTED],
     singletons: byHash(
       singletons.map((s) => ({
         ...publicEntry(s),

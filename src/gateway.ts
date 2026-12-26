@@ -28,17 +28,16 @@ export function detectPathGateway(pathname: string): PathGateway | undefined {
 /** The same content on a subdomain gateway, keeping the `#` fragment (for example a shared link). */
 export function subdomainUrl({ kind, id }: PathGateway, hash: string): string | undefined {
   if (!id) return
-  const fragment = hash.startsWith('#') ? hash : ''
   if (kind === 'ipfs') {
     // CIDv1 (base32, lowercase) works as a subdomain label. CIDv0 (Qm…) is case-sensitive, so
     // link to dweb.link's path form, which redirects to the subdomain form with the CID converted.
-    if (/^b[a-z2-7]+$/.test(id)) return `https://${id}.ipfs.dweb.link/${fragment}`
-    if (id.startsWith('Qm')) return `https://dweb.link/ipfs/${id}/${fragment}`
+    if (/^b[a-z2-7]+$/.test(id)) return `https://${id}.ipfs.dweb.link/${hash}`
+    if (id.startsWith('Qm')) return `https://dweb.link/ipfs/${id}/${hash}`
     return
   }
   // DNSLink names are inlined into one label: '-' → '--', '.' → '-'
   const label = id.includes('.') ? id.replaceAll('-', '--').replaceAll('.', '-') : id.toLowerCase()
-  return `https://${label}.ipns.dweb.link/${fragment}`
+  return `https://${label}.ipns.dweb.link/${hash}`
 }
 
 const ENS_URL = 'https://plainsafe.eth.limo/'
@@ -70,6 +69,6 @@ export function renderGatewayRefusal(doc: Document, gateway: PathGateway, hash: 
   )
   const sub = subdomainUrl(gateway, hash)
   if (sub) main.append(link(sub, sub))
-  main.append(link(ENS_URL + (hash.startsWith('#') ? hash : ''), 'plainsafe.eth.limo'))
+  main.append(link(ENS_URL + hash, 'plainsafe.eth.limo'))
   doc.body.replaceChildren(main)
 }

@@ -2,7 +2,7 @@
 // the event, by hash, or by block and index when the node has no transaction index.
 import { Effect } from 'effect'
 import type { Hex } from 'viem'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, rpcCall } from '@/effect/rpc'
 
 export const executingTransaction = (
   chainId: number,
@@ -11,9 +11,7 @@ export const executingTransaction = (
   tag = 'history',
 ) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const client = yield* rpc.client(chainId, tag)
-    const endpoint = endpointOf(yield* rpc.chain(chainId))
+    const { client, endpoint } = yield* clientFor(chainId, tag)
     const byHash = yield* Effect.either(rpcCall(endpoint, () => client.getTransaction({ hash })))
     if (byHash._tag === 'Right')
       return { input: byHash.right.input, to: byHash.right.to, from: byHash.right.from }

@@ -10,7 +10,7 @@ import {
   proxyFactoryAbi,
 } from '@/core/create-safe'
 import { isRevert, revertData, translateRevert } from '@/core/execution'
-import { endpointOf, Rpc, rpcCall } from '@/effect/rpc'
+import { clientFor, rpcCall } from '@/effect/rpc'
 import { rpcFailure } from '@/effect/rpc-failure'
 import { loadSafe } from './load-safe'
 
@@ -37,9 +37,7 @@ const isOfficial = (code: Hex | undefined, codeHash: Hex) =>
  */
 export const creationVersion = (chainId: number) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const client = yield* rpc.client(chainId, 'create')
-    const endpoint = endpointOf(yield* rpc.chain(chainId))
+    const { client, endpoint } = yield* clientFor(chainId, 'create')
     for (const version of CREATE_VERSIONS) {
       if (version === FALLBACK_CREATE_VERSION) break
       const list = contractList(creationContracts(chainId, version))
@@ -59,10 +57,7 @@ export const creationVersion = (chainId: number) =>
  */
 export const checkCreation = (plan: CreationPlan, from?: Address) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const settings = yield* rpc.chain(plan.chainId)
-    const client = yield* rpc.client(plan.chainId, 'create')
-    const endpoint = endpointOf(settings)
+    const { settings, client, endpoint } = yield* clientFor(plan.chainId, 'create')
     const contracts = contractList(plan.contracts)
     const [codes, existing] = yield* rpcCall(endpoint, () =>
       Promise.all([
@@ -111,9 +106,7 @@ export const checkCreation = (plan: CreationPlan, from?: Address) =>
 /** Whether there's code at the plan's predicted address: the creation happened, by any transaction. */
 export const isDeployed = (plan: CreationPlan) =>
   Effect.gen(function* () {
-    const rpc = yield* Rpc
-    const client = yield* rpc.client(plan.chainId, 'create')
-    const endpoint = endpointOf(yield* rpc.chain(plan.chainId))
+    const { client, endpoint } = yield* clientFor(plan.chainId, 'create')
     const code = yield* rpcCall(endpoint, () => client.getCode({ address: plan.address }))
     return !!code && code !== '0x'
   })

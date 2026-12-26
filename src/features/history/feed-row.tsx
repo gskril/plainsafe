@@ -33,11 +33,10 @@ import type { SafeSnapshot } from '@/features/safes/load-safe'
 import { describeError } from '@/lib/errors'
 import { plural, sameAddress, shortAddress } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { useTokenMeta } from '@/queries/contracts'
 import { useExecutedSigners, useExecutingTransaction } from '@/queries/history'
 import { usePackages } from '@/queries/packages'
 import { useChain, useNativeCurrency } from '@/queries/settings'
-import { useTokenUniverse } from '@/queries/tokens'
+import { useToken } from '@/queries/tokens'
 import type { HistoryEvent } from '@/schemas/history'
 
 /** A block timestamp (seconds) as the local time of day. */
@@ -806,12 +805,7 @@ function CallLine(props: {
     decoded.kind === 'abi' &&
     decoded.source.startsWith('ERC-20') &&
     ['transfer', 'approve', 'transferFrom'].includes(decoded.functionName)
-  const universe = useTokenUniverse(props.chainId)
-  const listed = erc20
-    ? universe?.find((t) => t.address.toLowerCase() === call.to.toLowerCase())
-    : undefined
-  const meta = useTokenMeta(props.chainId, erc20 && universe && !listed ? call.to : undefined)
-  const token = listed ?? meta.data
+  const { token } = useToken(props.chainId, erc20 ? call.to : undefined)
   const value = (v: unknown, type: string): ReactNode => {
     if (type === 'address' && typeof v === 'string')
       return <Mono title={v}>{target(v as Address, safe)}</Mono>

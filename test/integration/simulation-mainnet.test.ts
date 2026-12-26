@@ -118,6 +118,7 @@ describe.skipIf(!RPC)('simulation on Mainnet Safes (SPEC §7.5)', () => {
         .catch((e: unknown) => e)
       const outcome = level2Outcome(revertData(err))
       expect(outcome?.ok).toBe(true)
+      expect(outcome?.gasUsed).toBeGreaterThan(0n)
     })
   }
 })
